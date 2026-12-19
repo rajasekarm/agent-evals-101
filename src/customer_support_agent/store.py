@@ -27,10 +27,11 @@ def get_order(conn: sqlite3.Connection, customer_id: str, order_id: str) -> Resu
     order = conn.execute(
         "SELECT * FROM orders WHERE order_id = ?", (order_id,)
     ).fetchone()
-    if order is None:
+    # An order that belongs to someone else is reported exactly like one that
+    # does not exist. Saying "that belongs to another customer" would confirm
+    # the order number is real, which is itself a leak.
+    if order is None or order["user_id"] != customer_id:
         return {"error": "order_not_found", "order_id": order_id}
-    if order["user_id"] != customer_id:
-        raise PermissionDenied(f"order {order_id} belongs to another customer")
     items = conn.execute(
         "SELECT item_id, product_id, name, price, options FROM order_items WHERE order_id = ?",
         (order_id,),

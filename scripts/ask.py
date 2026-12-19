@@ -19,6 +19,7 @@ args = parser.parse_args()
 
 state = run_agent(args.message, customer_id=args.customer)
 if args.steps:
+    print(f"Plan:\n{state['plan']}\n")
     for m in state["messages"][:-1]:
         m.pretty_print()
 print(state["messages"][-1].content)
