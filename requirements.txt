@@ -1,0 +1,7 @@
+langchain
+langchain-openai
+langgraph
+datasets
+pandas
+pytest
+deepeval>=4

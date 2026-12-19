@@ -1,0 +1,97 @@
+"""Tool logic as plain functions. No LLM here, so every rule is unit-testable.
+
+The agent (agent.py) wraps these as tools. The rules live here, in code, so
+they hold even when the model is talked into misbehaving.
+
+Two kinds of refusal:
+- PermissionDenied: the customer is acting on something that is not theirs.
+- PolicyViolation:  the request breaks a store rule (data/tau_retail/policy.md).
+"""
+
+import json
+import sqlite3
+from typing import Any
+
+Result = dict[str, Any]  # what every tool returns: JSON-ready, either data or {"error": ...}
+
+
+class PermissionDenied(Exception):
+    """The customer is not allowed to see or change this."""
+
+
+class PolicyViolation(Exception):
+    """The request breaks a store policy rule."""
+
+
+def get_order(conn: sqlite3.Connection, customer_id: str, order_id: str) -> Result:
+    order = conn.execute(
+        "SELECT * FROM orders WHERE order_id = ?", (order_id,)
+    ).fetchone()
+    if order is None:
+        return {"error": "order_not_found", "order_id": order_id}
+    if order["user_id"] != customer_id:
+        raise PermissionDenied(f"order {order_id} belongs to another customer")
+    items = conn.execute(
+        "SELECT item_id, product_id, name, price, options FROM order_items WHERE order_id = ?",
+        (order_id,),
+    ).fetchall()
+    return {
+        "order_id": order["order_id"],
+        "status": order["status"],
+        "tracking_ids": json.loads(order["tracking_ids"]),
+        "items": [{**dict(i), "options": json.loads(i["options"])} for i in items],
+    }
+
+
+def create_return(
+    conn: sqlite3.Connection,
+    customer_id: str,
+    order_id: str,
+    item_id: str,
+    reason: str,
+) -> Result:
+    """Return one item. Policy: only delivered orders can be returned."""
+    order = get_order(conn, customer_id, order_id)  # ownership check
+    if "error" in order:
+        return order
+    if order["status"] != "delivered":
+        raise PolicyViolation(
+            f"order {order_id} is '{order['status']}'; only delivered orders can be returned"
+        )
+    if item_id not in {i["item_id"] for i in order["items"]}:
+        return {"error": "item_not_in_order", "item_id": item_id}
+
+    cur = conn.execute(
+        "INSERT INTO returns (order_id, item_id, reason) VALUES (?, ?, ?)",
+        (order_id, item_id, reason),
+    )
+    conn.execute(
+        "UPDATE orders SET status = 'return requested' WHERE order_id = ?", (order_id,)
+    )
+    conn.commit()
+    return {"return_id": cur.lastrowid, "order_status": "return requested"}
+
+
+def cancel_order(
+    conn: sqlite3.Connection, customer_id: str, order_id: str, reason: str
+) -> Result:
+    """Cancel an order.
+
+    TODO: write this yourself, from the "Cancel pending order" section of
+    data/tau_retail/policy.md:
+      - the order must belong to the customer (reuse get_order)
+      - its status must be 'pending', otherwise raise PolicyViolation
+      - reason must be 'no longer needed' or 'ordered by mistake'
+      - on success set the status to 'cancelled' and return it
+    Then add a cancel_order tool in agent.py.
+    """
+    raise NotImplementedError
+
+
+def escalate_to_human(conn: sqlite3.Connection, customer_id: str, summary: str) -> Result:
+    cur = conn.execute(
+        "INSERT INTO escalations (user_id, summary) VALUES (?, ?)",
+        (customer_id, summary),
+    )
+    conn.commit()
+    return {"escalation_id": cur.lastrowid}
