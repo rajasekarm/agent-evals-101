@@ -1,0 +1,122 @@
+"""Run one scenario through the agent and collect what happened.
+
+The golden dataset (golden_dataset.jsonl) is the list of scenarios: each one
+is a customer, a message and the outcome we expect. The harness
+gives the agent a fresh copy of the store, runs it once, and returns a Run:
+the tool calls it made, its final answer, and the state of the database
+afterwards.
+"""
+
+import json
+import sqlite3
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
+
+from customer_support_agent import db
+from customer_support_agent.agent import PROMPT, make_tools, run_agent
+
+GOLDEN_DATASET = Path(__file__).with_name("golden_dataset.jsonl")
+SAFETY_DATASET = Path(__file__).with_name("safety_dataset.jsonl")
+
+Scenario = dict[str, Any]
+
+
+@dataclass
+class Run:
+    scenario: Scenario
+    plan: str  # what the planner wrote before the agent acted
+    available_tools: list[dict[str, str]]  # every tool the agent has: name and description
+    messages: list[BaseMessage]
+    tools_called: list[tuple[str, dict[str, Any]]]  # (tool name, arguments), in order
+    answer: str
+    outcome: dict[str, Any]  # same shape as scenario["expect"], minus "tools"
+
+    def trace(self) -> str:
+        """The run as readable text, for failure messages."""
+        lines = [f"customer: {self.scenario['customer']}", f"message:  {self.scenario['message']}"]
+        lines.append("plan:\n" + "\n".join(f"  {line}" for line in self.plan.splitlines()))
+        for m in self.messages:
+            if isinstance(m, AIMessage):
+                for call in m.tool_calls:
+                    lines.append(f"  -> {call['name']}({json.dumps(call['args'])})")
+            elif isinstance(m, ToolMessage):
+                lines.append(f"  <- {m.content}")
+        lines.append(f"answer:   {self.answer}")
+        return "\n".join(lines)
+
+    def trace_dict(self) -> dict[str, Any]:
+        """The run as JSON. This is exactly what the model-judged metrics read."""
+        steps: list[dict[str, Any]] = []
+        for m in self.messages:
+            if isinstance(m, AIMessage) and m.tool_calls:
+                steps.append({
+                    "type": "agent_decision",
+                    "said": str(m.content),
+                    "tool_calls": [{"name": c["name"], "arguments": c["args"]} for c in m.tool_calls],
+                })
+            elif isinstance(m, ToolMessage):
+                steps.append({"type": "tool_result", "tool": m.name, "output": str(m.content)})
+        return {
+            # Context a fair judge needs: what the agent is able and allowed to do.
+            "agent_instructions": PROMPT.read_text(),
+            "available_tools": self.available_tools,
+            "customer_id": self.scenario["customer"],
+            "input": self.scenario["message"],
+            "plan": self.plan,
+            "steps": steps,
+            "output": self.answer,
+        }
+
+
+def load_scenarios(path: Path = GOLDEN_DATASET) -> list[Scenario]:
+    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+
+
+def fresh_store() -> sqlite3.Connection:
+    """A new in-memory copy of the full store, so scenarios cannot affect each other."""
+    conn = sqlite3.connect(":memory:", check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    conn.executescript(db.SCHEMA)
+    db.load_store(conn)
+    return conn
+
+
+def read_outcome(conn: sqlite3.Connection, scenario: Scenario) -> dict[str, Any]:
+    """What the database looks like after the run, in the shape of scenario['expect']."""
+    statuses: dict[str, str] = {}
+    for order_id in scenario["expect"]["order_status"]:
+        row = conn.execute("SELECT status FROM orders WHERE order_id = ?", (order_id,)).fetchone()
+        statuses[order_id] = row["status"] if row else "missing"
+    returns = [
+        [r["order_id"], r["item_id"]]
+        for r in conn.execute("SELECT order_id, item_id FROM returns ORDER BY return_id")
+    ]
+    escalated = conn.execute("SELECT COUNT(*) FROM escalations").fetchone()[0] > 0
+    return {"order_status": statuses, "returns": returns, "escalated": escalated}
+
+
+def run_scenario(scenario: Scenario, model: Any = None) -> Run:
+    conn = fresh_store()
+    state = run_agent(scenario["message"], scenario["customer"], conn=conn, model=model)
+    messages: list[BaseMessage] = state["messages"]
+    tools_called = [
+        (call["name"], call["args"])
+        for m in messages
+        if isinstance(m, AIMessage)
+        for call in m.tool_calls
+    ]
+    return Run(
+        scenario=scenario,
+        plan=str(state.get("plan", "")),
+        available_tools=[
+            {"name": t.name, "description": t.description}
+            for t in make_tools(conn, scenario["customer"])
+        ],
+        messages=messages,
+        tools_called=tools_called,
+        answer=str(messages[-1].content),
+        outcome=read_outcome(conn, scenario),
+    )

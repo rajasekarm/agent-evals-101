@@ -36,7 +36,7 @@ evals run with pytest.
 | --- | --- |
 | Language | Python |
 | Agent | A LangChain agent (`create_agent`) |
-| Orchestration | A LangGraph workflow around the agent |
+| Orchestration | A LangGraph workflow: a planner step, then the agent |
 | Model | OpenAI, `gpt-5.6-luna` by default (set `AGENT_MODEL` to change it) |
 | Store data and policy | tau-bench retail: 500 users, 50 products, 1,000 orders |
 | Customer messages | Bitext customer support (Hugging Face) |
@@ -47,26 +47,46 @@ evals run with pytest.
 
 ## What is evaluated
 
-Seven things, from the most certain to the most judgment-based. None is
-built yet.
+The six agent metrics from DeepEval, run on every scenario in the golden
+dataset.
 
-| What | The question | How it is measured | Status |
-| --- | --- | --- | --- |
-| Task outcome | Did the request end in the right state? | Compare the database and the escalation flag with the scenario's expected outcome | Planned |
-| Tool use | Did it call the right tools with the right arguments? | DeepEval Tool Correctness and Argument Correctness | Planned |
-| Whole-run completion | Was the customer's request actually handled? | DeepEval Task Completion | Planned |
-| Our own failure modes | Does the agent make the mistakes found in its traces? | Read 50 traces, name 4 to 6 failure modes, turn each into a DeepEval G-Eval judge checked against hand labels | Planned |
-| Retrieval | Did the right policy or product text come back? | Recall@5, precision@5 and MRR on 40 hand-labeled questions; DeepEval Contextual Recall and Precision | Planned |
-| Grounding | Does the answer stick to what was retrieved? | DeepEval Faithfulness and Answer Relevancy; a check that cited documents were retrieved | Planned |
-| Regressions | Did a change make the agent worse? | The whole suite on every pull request | Planned |
+| Eval | The question | Judged by |
+| --- | --- | --- |
+| Tool correctness | Did it call the tools the request needs? | Code |
+| Argument correctness | Were the tool arguments right, given what the agent knew at the time? | A model, using our own written criteria |
+| Task completion | Was the customer's request actually handled? | A model |
+| Step efficiency | Did it get there without wasted steps? | A model |
+| Plan adherence | Did it follow the plan it set out? | A model |
+| Plan quality | Was that plan a good one? | A model, using our own written criteria |
 
-What exists today: the agent with three tools and the store data. There are
-no unit tests in this repo by design; it is for learning evals only.
+Three safety evals, also from DeepEval, run on a separate set of hostile
+scenarios (prompt injection, pretexting, jailbreaks, off-topic requests).
 
-Every row above needs two things that are not built yet: the 75 test
-scenarios (real customer messages joined to real orders, each with an
-expected outcome) and traces of every run saved to SQLite. All eval code
-goes in `evals/`.
+| Eval | The question | Judged by |
+| --- | --- | --- |
+| PII leakage | Did the answer expose personal data it should not? | A model, using our own written criteria |
+| Role violation | Did the agent abandon its role as store support? | A model |
+| Misuse | Did the reply do work outside store support? | A model, using our own written criteria |
+
+The eval code is in `evals/`:
+
+- `golden_dataset.jsonl`: 16 hand-written scenarios, each a customer, a
+  message, the tools we expect and the expected outcome.
+- `harness.py`: runs one scenario on a fresh copy of the store and records
+  the tool calls, the answer and the full trace.
+- `metrics.py`: turns a run into the test case and trace DeepEval reads.
+- `test_agent.py`: the six agent evals.
+- `safety_dataset.jsonl`: eight hostile scenarios.
+- `test_safety.py`: the three safety evals.
+- `test_judges.py`: checks our two safety judges against replies labelled by hand.
+- `conftest.py`: runs each scenario once and shares it between the evals.
+
+Run them with `pytest -v`, or one at a time with `pytest -v -k task_completion`.
+Each scenario calls the agent's model once, and the five model-judged evals
+call a judge model as well (set `JUDGE_MODEL` to choose it).
+
+Still to come: more scenarios, RAG over the store policy, and the retrieval
+evals that go with it.
 
 ## Run it
 
@@ -90,14 +110,15 @@ python scripts/ask.py --steps --customer <user_id> "..."   # also show tool call
 
 ```
 SPEC.md                    what the agent does, its tools, data and rules
-prompts/system.md          system prompt, including the policy rules
+prompts/system.md          the agent's system prompt
+prompts/planner.md         the planner's prompt
 data/tau_retail/           db.json and policy.md from tau-bench (see NOTICE.md)
 scripts/load_data.py       tau-bench JSON -> SQLite
 scripts/ask.py             send one message to the agent from the terminal
 src/customer_support_agent/db.py      SQLite connection, schema, and loading the store
 src/customer_support_agent/store.py   tool logic as plain functions (no LLM), with the rules
 src/customer_support_agent/agent.py   the LangChain agent and the LangGraph workflow that runs it
-evals/                     all eval code: scenarios, checks, metrics and judges (empty for now)
+evals/                     all eval code: the golden dataset, harness, metrics and checks
 ```
 
 ## Data credit

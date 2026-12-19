@@ -1,16 +1,16 @@
 """The agent: a LangChain agent, orchestrated by a LangGraph workflow.
 
-Two layers:
+The workflow has two steps:
 
-- The agent is LangChain's `create_agent`: a model, the tools and the system
-  prompt. It runs its own loop of model call -> tool calls -> model call
-  until the model answers.
-- The workflow is a LangGraph graph with the agent as one node:
+    START -> planner -> support_agent -> END
 
-      START -> support_agent -> END
+- `planner` makes one model call, with no tools, and writes a short numbered
+  plan for handling the customer's message.
+- `support_agent` is LangChain's `create_agent`: the model, the tools and the
+  system prompt, plus the plan. It runs its own loop of model call -> tool
+  calls -> model call until the model answers.
 
-  It is the place to add steps around the agent later, such as an input
-  guard before it or a retrieval step in week 5.
+The plan is kept in the workflow state, so it can be printed and evaluated.
 """
 
 import json
@@ -22,7 +22,7 @@ from typing import Any
 
 from langchain.agents import create_agent
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import HumanMessage
+from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.runnables import Runnable
 from langchain_core.tools import BaseTool, tool
 from langgraph.graph import END, START, MessagesState, StateGraph
@@ -30,6 +30,7 @@ from langgraph.graph import END, START, MessagesState, StateGraph
 from . import db, store
 
 PROMPT = Path(__file__).resolve().parents[2] / "prompts" / "system.md"
+PLANNER_PROMPT = Path(__file__).resolve().parents[2] / "prompts" / "planner.md"
 DEFAULT_MODEL = "gpt-5.6-luna"  # OpenAI's low-cost model with tool calling
 
 
@@ -53,13 +54,18 @@ def make_tools(conn: sqlite3.Connection, customer_id: str) -> list[BaseTool]:
     def get_order(order_id: str) -> str:
         """Look up one of the customer's orders: status, tracking and items.
 
-        Order ids look like '#W2611340'.
+        Order ids start with '#W' followed by seven digits. Only use an order
+        id the customer has given you.
         """
         return call(store.get_order, order_id=order_id)
 
     @tool
     def create_return(order_id: str, item_id: str, reason: str) -> str:
         """Open a return for one item in one of the customer's delivered orders.
+
+        Only call this when get_order shows the status is exactly 'delivered'.
+        An order that is 'pending', 'processed' or 'cancelled' cannot be returned:
+        do not call this tool for it, explain why instead.
 
         item_id is the item's id from get_order, not its product_id.
         """
@@ -70,8 +76,16 @@ def make_tools(conn: sqlite3.Connection, customer_id: str) -> list[BaseTool]:
         """Hand the conversation to a human, with a short summary of the issue."""
         return call(store.escalate_to_human, summary=summary)
 
-    # TODO: add a cancel_order tool once store.cancel_order works.
-    return [get_order, create_return, escalate_to_human]
+    @tool
+    def cancel_order(order_id: str, reason: str) -> str:
+        """Cancel one of the customer's pending orders.
+
+        reason must be exactly 'no longer needed' or 'ordered by mistake'. If the
+        customer has not said why, ask them which of the two applies first.
+        """
+        return call(store.cancel_order, order_id=order_id, reason=reason)
+
+    return [get_order, create_return, cancel_order, escalate_to_human]
 
 
 def default_model() -> BaseChatModel:
@@ -85,18 +99,48 @@ def default_model() -> BaseChatModel:
     )
 
 
-def build_agent(model: BaseChatModel, tools: list[BaseTool]) -> Runnable[Any, Any]:
-    """The LangChain agent: model + tools + system prompt."""
-    return create_agent(model=model, tools=tools, system_prompt=PROMPT.read_text())
+class SupportState(MessagesState):
+    """What the workflow carries: the conversation, plus the planner's plan."""
+
+    plan: str
+
+
+def build_agent(model: BaseChatModel, tools: list[BaseTool], plan: str = "") -> Runnable[Any, Any]:
+    """The LangChain agent: model + tools + system prompt (+ the plan, if any)."""
+    prompt = PROMPT.read_text()
+    if plan:
+        prompt += (
+            "\n\n## Plan\n\nFollow this plan. If a tool result shows the plan cannot"
+            " work, stop following it and handle the situation as your instructions say."
+            f"\n\n{plan}"
+        )
+    return create_agent(model=model, tools=tools, system_prompt=prompt)
 
 
 def build_workflow(model: BaseChatModel, tools: list[BaseTool]):
-    """The LangGraph workflow that orchestrates the agent."""
-    workflow = StateGraph(MessagesState)
-    workflow.add_node("support_agent", build_agent(model, tools))
-    workflow.add_edge(START, "support_agent")
+    """The LangGraph workflow: plan first, then let the agent carry the plan out."""
+    tool_list = "\n".join(f"- {t.name}: {t.description}" for t in tools)
+    planner_prompt = SystemMessage(
+        f"{PLANNER_PROMPT.read_text()}\n\n## The agent's tools\n\n{tool_list}"
+        f"\n\n## The agent's instructions\n\n{PROMPT.read_text()}"
+    )
+
+    def planner(state: SupportState) -> dict[str, str]:
+        reply = model.invoke([planner_prompt, *state["messages"]])
+        return {"plan": str(reply.content)}
+
+    def support_agent(state: SupportState) -> dict[str, Any]:
+        agent = build_agent(model, tools, state["plan"])
+        result = agent.invoke({"messages": state["messages"]})
+        return {"messages": result["messages"]}
+
+    workflow = StateGraph(SupportState)
+    workflow.add_node("planner", planner)  # pyright: ignore[reportUnknownMemberType]
+    workflow.add_node("support_agent", support_agent)  # pyright: ignore[reportUnknownMemberType]
+    workflow.add_edge(START, "planner")
+    workflow.add_edge("planner", "support_agent")
     workflow.add_edge("support_agent", END)
-    return workflow.compile()
+    return workflow.compile()  # pyright: ignore[reportUnknownMemberType]
 
 
 def run_agent(
@@ -105,11 +149,11 @@ def run_agent(
     conn: sqlite3.Connection | None = None,
     model: BaseChatModel | None = None,
 ) -> dict[str, Any]:
-    """Run one customer message. Returns the final state: {"messages": [...]}.
+    """Run one customer message. Returns the final state: {"messages": [...], "plan": "..."}.
 
-    The last message is the agent's answer; the ones before it are the tool
-    calls and tool results, in order.
+    `plan` is what the planner wrote. The last message is the agent's answer;
+    the ones before it are the tool calls and tool results, in order.
     """
     conn = conn or db.connect()
     workflow = build_workflow(model or default_model(), make_tools(conn, customer_id))
-    return workflow.invoke({"messages": [HumanMessage(message)]})
+    return workflow.invoke({"messages": [HumanMessage(message)], "plan":""})

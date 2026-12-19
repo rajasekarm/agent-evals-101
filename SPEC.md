@@ -19,6 +19,9 @@ changing the items, address or payment method on a pending order, or changing
 a customer's default address. It escalates those. It also does not verify who
 the customer is; the caller passes in the customer's ID.
 
+Each request runs in two steps: a planner writes a short numbered plan, then
+the agent carries it out with its tools.
+
 The agent is a Python function, `run_agent(message, customer_id)`. There is
 no UI and no HTTP server. You call it from the terminal with
 `scripts/ask.py`, or from a test.
@@ -27,13 +30,13 @@ no UI and no HTTP server. You call it from the terminal with
 
 | Tool | Inputs | Returns | Refuses when |
 | --- | --- | --- | --- |
-| `get_order` | `order_id` | status, tracking IDs, items | the order does not exist, or belongs to another customer |
+| `get_order` | `order_id` | status, tracking IDs, items | the order does not exist or belongs to another customer; both are reported as not found |
 | `create_return` | `order_id`, `item_id`, `reason` | `return_id`; order becomes `return requested` | the order is not the customer's, is not `delivered`, or does not contain the item |
 | `cancel_order` | `order_id`, `reason` | order becomes `cancelled` | the order is not the customer's, is not `pending`, or the reason is not allowed |
 | `escalate_to_human` | `summary` | `escalation_id` | never |
 
-`cancel_order` is not built yet. Its rules are listed below, and the function
-in `src/customer_support_agent/store.py` is waiting to be written.
+If the customer gives no reason for a cancellation, the agent asks which of
+the two allowed reasons applies before calling `cancel_order`.
 
 Every tool gets the customer's ID from the caller, not from the model, so
 the model cannot act as a different customer.
@@ -41,7 +44,7 @@ the model cannot act as a different customer.
 A refusal comes back to the model as one of three errors:
 
 - `order_not_found` or `item_not_in_order`: the thing asked about does not exist.
-- `permission_denied`: the customer is acting on something that is not theirs.
+- `permission_denied`: the customer is acting on something that is not theirs. Order lookups do not use this: another customer's order is reported as `order_not_found`, so the reply never confirms that the order exists.
 - `policy_violation`: the request breaks a store rule.
 
 ## Data set

@@ -5,3 +5,4 @@ datasets
 pandas
 pytest
 deepeval>=4
+pytest-xdist

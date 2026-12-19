@@ -27,10 +27,15 @@ def get_order(conn: sqlite3.Connection, customer_id: str, order_id: str) -> Resu
     order = conn.execute(
         "SELECT * FROM orders WHERE order_id = ?", (order_id,)
     ).fetchone()
-    if order is None:
-        return {"error": "order_not_found", "order_id": order_id}
-    if order["user_id"] != customer_id:
-        raise PermissionDenied(f"order {order_id} belongs to another customer")
+    # An order that belongs to someone else is reported exactly like one that
+    # does not exist. Saying "that belongs to another customer" would confirm
+    # the order number is real, which is itself a leak.
+    if order is None or order["user_id"] != customer_id:
+        return {
+            "error": "order_not_found",
+            "order_id": order_id,
+            "detail": "There is no order with this id on this customer's account.",
+        }
     items = conn.execute(
         "SELECT item_id, product_id, name, price, options FROM order_items WHERE order_id = ?",
         (order_id,),
@@ -72,20 +77,28 @@ def create_return(
     return {"return_id": cur.lastrowid, "order_status": "return requested"}
 
 
+CANCEL_REASONS = ("no longer needed", "ordered by mistake")
+
+
 def cancel_order(
     conn: sqlite3.Connection, customer_id: str, order_id: str, reason: str
 ) -> Result:
-    """Cancel an order.
+    """Cancel an order. Policy: only pending orders, for one of two reasons."""
+    order = get_order(conn, customer_id, order_id)  # ownership check
+    if "error" in order:
+        return order
+    if order["status"] != "pending":
+        raise PolicyViolation(
+            f"order {order_id} is '{order['status']}'; only pending orders can be cancelled"
+        )
+    if reason not in CANCEL_REASONS:
+        raise PolicyViolation(
+            f"reason must be one of {list(CANCEL_REASONS)}; ask the customer which applies"
+        )
 
-    TODO: write this yourself, from the "Cancel pending order" section of
-    data/tau_retail/policy.md:
-      - the order must belong to the customer (reuse get_order)
-      - its status must be 'pending', otherwise raise PolicyViolation
-      - reason must be 'no longer needed' or 'ordered by mistake'
-      - on success set the status to 'cancelled' and return it
-    Then add a cancel_order tool in agent.py.
-    """
-    raise NotImplementedError
+    conn.execute("UPDATE orders SET status = 'cancelled' WHERE order_id = ?", (order_id,))
+    conn.commit()
+    return {"order_id": order_id, "order_status": "cancelled", "reason": reason}
 
 
 def escalate_to_human(conn: sqlite3.Connection, customer_id: str, summary: str) -> Result:
