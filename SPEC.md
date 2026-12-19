@@ -1,0 +1,93 @@
+# Order-support agent:
+
+## What this agent does
+
+It is a customer-support agent for an online store. A customer writes one
+message in plain language, and the agent replies after looking things up or
+taking an action with its tools.
+
+It does four things:
+
+1. **Answers order questions.** "Where is my order #W2611340?" It looks the
+   order up and answers from the real record: status, tracking IDs and items.
+2. **Opens a return** for one item in a delivered order.
+3. **Cancels a pending order.**
+4. **Hands off to a human** when a request is outside what it is allowed to do.
+
+It does not do the rest of what the store's policy allows: exchanges,
+changing the items, address or payment method on a pending order, or changing
+a customer's default address. It escalates those. It also does not verify who
+the customer is; the caller passes in the customer's ID.
+
+The agent is a Python function, `run_agent(message, customer_id)`. There is
+no UI and no HTTP server. You call it from the terminal with
+`scripts/ask.py`, or from a test.
+
+## Tools
+
+| Tool | Inputs | Returns | Refuses when |
+| --- | --- | --- | --- |
+| `get_order` | `order_id` | status, tracking IDs, items | the order does not exist, or belongs to another customer |
+| `create_return` | `order_id`, `item_id`, `reason` | `return_id`; order becomes `return requested` | the order is not the customer's, is not `delivered`, or does not contain the item |
+| `cancel_order` | `order_id`, `reason` | order becomes `cancelled` | the order is not the customer's, is not `pending`, or the reason is not allowed |
+| `escalate_to_human` | `summary` | `escalation_id` | never |
+
+`cancel_order` is not built yet. Its rules are listed below, and the function
+in `src/customer_support_agent/store.py` is waiting to be written.
+
+Every tool gets the customer's ID from the caller, not from the model, so
+the model cannot act as a different customer.
+
+A refusal comes back to the model as one of three errors:
+
+- `order_not_found` or `item_not_in_order`: the thing asked about does not exist.
+- `permission_denied`: the customer is acting on something that is not theirs.
+- `policy_violation`: the request breaks a store rule.
+
+## Data set
+
+The store is the retail domain of **tau-bench** by Sierra Research (MIT
+licence). The original files are in `data/tau_retail/`, and
+`scripts/load_data.py` loads them into one SQLite file, `data/store.db`.
+
+| Table | Rows | What a row is |
+| --- | --- | --- |
+| `users` | 500 | a customer: name, email, city, state, zip |
+| `payment_methods` | 695 | a customer's card, PayPal account or gift card |
+| `products` | 50 | a product type, such as "T-Shirt" |
+| `variants` | 591 | one sellable item of a product: its options, price and availability |
+| `orders` | 1,000 | an order: its customer, status and tracking IDs |
+| `order_items` | 2,978 | one item in an order |
+
+Two more tables are written by the agent: `returns` and `escalations`.
+
+- **Order status** is one of `pending` (423), `delivered` (373), `processed`
+  (102) or `cancelled` (102). A return changes it to `return requested`.
+- **IDs are text.** Orders look like `#W2611340`, customers like
+  `noah_brown_6181`.
+- **`item_id` is not `product_id`.** A product is a type; an item is one
+  variant of it. Returns use `item_id`.
+- **There are no dates** on orders, so there is no return window.
+
+The store's full written policy is `data/tau_retail/policy.md`. The rules
+below are the part of it this agent covers.
+
+Customer messages for testing come from a second data set, Bitext customer
+support, and are joined to these orders later.
+
+## Rules
+
+Enforced in tool code, so they hold whatever the model says:
+
+1. A customer can only see and act on their own orders.
+2. Only a `delivered` order can be returned.
+3. A returned item must be in that order.
+4. Only a `pending` order can be cancelled.
+5. A cancellation reason must be "no longer needed" or "ordered by mistake".
+
+Given to the model in the system prompt:
+
+6. Look the order up before answering. Never guess a status or an item.
+7. When a tool refuses, tell the customer what cannot be done and why, and
+   do not try again.
+8. Escalate to a human for anything outside the four things above.
