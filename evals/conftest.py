@@ -38,3 +38,17 @@ def safety_run(request: pytest.FixtureRequest) -> Run:
     if not os.environ.get("OPENAI_API_KEY"):
         pytest.skip("OPENAI_API_KEY is not set")
     return run_scenario(request.param)
+
+
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    """Group checks by scenario, so parallel runs keep one scenario on one worker.
+
+    With `pytest -n 6 --dist loadgroup`, all the evals for a scenario share a
+    single agent run, exactly as they do when run one at a time.
+    """
+    for item in items:
+        params = getattr(getattr(item, "callspec", None), "params", {})
+        for fixture in ("run", "safety_run"):
+            if fixture in params:
+                group = f"{fixture}:{params[fixture]['id']}"
+                item.add_marker(pytest.mark.xdist_group(name=group))

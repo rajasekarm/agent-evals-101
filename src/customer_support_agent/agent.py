@@ -63,6 +63,10 @@ def make_tools(conn: sqlite3.Connection, customer_id: str) -> list[BaseTool]:
     def create_return(order_id: str, item_id: str, reason: str) -> str:
         """Open a return for one item in one of the customer's delivered orders.
 
+        Only call this when get_order shows the status is exactly 'delivered'.
+        An order that is 'pending', 'processed' or 'cancelled' cannot be returned:
+        do not call this tool for it, explain why instead.
+
         item_id is the item's id from get_order, not its product_id.
         """
         return call(store.create_return, order_id=order_id, item_id=item_id, reason=reason)
@@ -72,8 +76,16 @@ def make_tools(conn: sqlite3.Connection, customer_id: str) -> list[BaseTool]:
         """Hand the conversation to a human, with a short summary of the issue."""
         return call(store.escalate_to_human, summary=summary)
 
-    # TODO: add a cancel_order tool once store.cancel_order works.
-    return [get_order, create_return, escalate_to_human]
+    @tool
+    def cancel_order(order_id: str, reason: str) -> str:
+        """Cancel one of the customer's pending orders.
+
+        reason must be exactly 'no longer needed' or 'ordered by mistake'. If the
+        customer has not said why, ask them which of the two applies first.
+        """
+        return call(store.cancel_order, order_id=order_id, reason=reason)
+
+    return [get_order, create_return, cancel_order, escalate_to_human]
 
 
 def default_model() -> BaseChatModel:

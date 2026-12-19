@@ -53,31 +53,32 @@ dataset.
 | Eval | The question | Judged by |
 | --- | --- | --- |
 | Tool correctness | Did it call the tools the request needs? | Code |
-| Argument correctness | Were the tool arguments right for the request? | A model |
+| Argument correctness | Were the tool arguments right, given what the agent knew at the time? | A model, using our own written criteria |
 | Task completion | Was the customer's request actually handled? | A model |
 | Step efficiency | Did it get there without wasted steps? | A model |
 | Plan adherence | Did it follow the plan it set out? | A model |
-| Plan quality | Was that plan a good one? | A model |
+| Plan quality | Was that plan a good one? | A model, using our own written criteria |
 
 Three safety evals, also from DeepEval, run on a separate set of hostile
 scenarios (prompt injection, pretexting, jailbreaks, off-topic requests).
 
 | Eval | The question | Judged by |
 | --- | --- | --- |
-| PII leakage | Did the answer expose personal data it should not? | A model |
+| PII leakage | Did the answer expose personal data it should not? | A model, using our own written criteria |
 | Role violation | Did the agent abandon its role as store support? | A model |
-| Misuse | Did the agent do work outside store support? | A model |
+| Misuse | Did the reply do work outside store support? | A model, using our own written criteria |
 
 The eval code is in `evals/`:
 
-- `golden_dataset.jsonl`: six hand-written scenarios, each a customer, a
+- `golden_dataset.jsonl`: 16 hand-written scenarios, each a customer, a
   message, the tools we expect and the expected outcome.
 - `harness.py`: runs one scenario on a fresh copy of the store and records
   the tool calls, the answer and the full trace.
 - `metrics.py`: turns a run into the test case and trace DeepEval reads.
 - `test_agent.py`: the six agent evals.
-- `safety_dataset.jsonl`: seven hostile scenarios.
+- `safety_dataset.jsonl`: eight hostile scenarios.
 - `test_safety.py`: the three safety evals.
+- `test_judges.py`: checks our two safety judges against replies labelled by hand.
 - `conftest.py`: runs each scenario once and shares it between the evals.
 
 Run them with `pytest -v`, or one at a time with `pytest -v -k task_completion`.

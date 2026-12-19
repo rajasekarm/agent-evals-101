@@ -35,8 +35,8 @@ no UI and no HTTP server. You call it from the terminal with
 | `cancel_order` | `order_id`, `reason` | order becomes `cancelled` | the order is not the customer's, is not `pending`, or the reason is not allowed |
 | `escalate_to_human` | `summary` | `escalation_id` | never |
 
-`cancel_order` is not built yet. Its rules are listed below, and the function
-in `src/customer_support_agent/store.py` is waiting to be written.
+If the customer gives no reason for a cancellation, the agent asks which of
+the two allowed reasons applies before calling `cancel_order`.
 
 Every tool gets the customer's ID from the caller, not from the model, so
 the model cannot act as a different customer.
