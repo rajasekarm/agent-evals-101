@@ -6,13 +6,15 @@ It is a customer-support agent for an online store. A customer writes one
 message in plain language, and the agent replies after looking things up or
 taking an action with its tools.
 
-It does four things:
+It does five things:
 
 1. **Answers order questions.** "Where is my order #W2611340?" It looks the
    order up and answers from the real record: status, tracking IDs and items.
 2. **Opens a return** for one item in a delivered order.
 3. **Cancels a pending order.**
 4. **Hands off to a human** when a request is outside what it is allowed to do.
+5. **Answers questions about the store's rules and products** by searching a
+   knowledge base and answering only from what it finds.
 
 It does not do the rest of what the store's policy allows: exchanges,
 changing the items, address or payment method on a pending order, or changing
@@ -34,6 +36,7 @@ no UI and no HTTP server. You call it from the terminal with
 | `create_return` | `order_id`, `item_id`, `reason` | `return_id`; order becomes `return requested` | the order is not the customer's, is not `delivered`, or does not contain the item |
 | `cancel_order` | `order_id`, `reason` | order becomes `cancelled` | the order is not the customer's, is not `pending`, or the reason is not allowed |
 | `escalate_to_human` | `summary` | `escalation_id` | never |
+| `search_knowledge` | `query` | the 5 best-matching policy or product documents | never |
 
 If the customer gives no reason for a cancellation, the agent asks which of
 the two allowed reasons applies before calling `cancel_order`.
@@ -73,7 +76,16 @@ Two more tables are written by the agent: `returns` and `escalations`.
 - **There are no dates** on orders, so there is no return window.
 
 The store's full written policy is `data/tau_retail/policy.md`. The rules
-below are the part of it this agent covers.
+below are the part of it this agent enforces.
+
+### Knowledge base
+
+The policy and the product catalogue are also stored as 62 searchable
+documents in a `knowledge` table in the same SQLite file: 12 policy sections
+and one document per product (its options, price range and every variant).
+Each has an embedding from OpenAI `text-embedding-3-small`.
+`scripts/build_knowledge.py` builds the table, and `search_knowledge` returns
+the 5 documents closest to a question.
 
 Customer messages for testing come from a second data set, Bitext customer
 support, and are joined to these orders later.

@@ -40,7 +40,8 @@ evals run with pytest.
 | Model | OpenAI, `gpt-5.6-luna` by default (set `AGENT_MODEL` to change it) |
 | Store data and policy | tau-bench retail: 500 users, 50 products, 1,000 orders |
 | Customer messages | Bitext customer support (Hugging Face) |
-| Database | SQLite, for the store, the traces and the vectors (sqlite-vec) |
+| Database | SQLite, for the store and the knowledge-base vectors (sqlite-vec) |
+| Embeddings | OpenAI `text-embedding-3-small` (set `EMBEDDING_MODEL` to change it) |
 | Eval metrics | DeepEval, plus our own database outcome check |
 | Test runner | pytest |
 | CI | GitHub Actions |
@@ -78,15 +79,52 @@ The eval code is in `evals/`:
 - `test_agent.py`: the six agent evals.
 - `safety_dataset.jsonl`: eight hostile scenarios.
 - `test_safety.py`: the three safety evals.
-- `test_judges.py`: checks our two safety judges against replies labelled by hand.
+- `test_judges.py`: checks every judge we rely on against examples labelled by hand.
+- `rag_dataset.jsonl`: 14 questions answered from the knowledge base, each with the right document and the expected answer.
+- `test_rag.py`: the seven RAG evals.
+- `retrieval_dataset.jsonl`: 30 questions, each labelled with the document that answers it.
+- `test_retrieval.py`: the retrieval evals (recall, precision at 1, reciprocal rank), in plain code.
 - `conftest.py`: runs each scenario once and shares it between the evals.
 
 Run them with `pytest -v`, or one at a time with `pytest -v -k task_completion`.
 Each scenario calls the agent's model once, and the five model-judged evals
 call a judge model as well (set `JUDGE_MODEL` to choose it).
 
-Still to come: more scenarios, RAG over the store policy, and the retrieval
-evals that go with it.
+### Retrieval
+
+The knowledge base holds the store policy (one document per section) and the
+product catalogue (one document per product): 62 documents, embedded and
+stored in the same SQLite file. Search is evaluated on its own, before the
+agent uses it, so a wrong answer later can be traced to either search or the
+agent. These checks use no judge model: each question is labelled with the
+right document, and code compares that label with what search returned.
+
+```bash
+python scripts/build_knowledge.py     # once: embeds the 62 documents
+pytest -v evals/test_retrieval.py
+python evals/test_retrieval.py        # the same numbers as a table
+```
+
+### RAG
+
+The agent has a `search_knowledge` tool and is told to answer questions about
+the store's rules and products only from what it returns. These evals run on
+14 such questions, including one the knowledge base cannot answer and one
+that mixes an order action with a policy question.
+
+| Eval | The question | Judged by |
+| --- | --- | --- |
+| Tool correctness | Did the agent search? | Code |
+| Right document | Is the document that holds the answer among those returned? | Code |
+| Contextual recall | Do the returned documents contain the expected answer? | A model, using our own written criteria |
+| Contextual precision | Are the useful documents ranked above the useless ones? | A model |
+| Faithfulness | Does the answer avoid contradicting what was retrieved? | A model |
+| Answer relevancy | Does the answer address the question? | A model |
+| Answer correctness | Does the answer match the expected answer? | A model, using our own written criteria |
+
+```bash
+pytest -n 6 --dist loadgroup evals/test_rag.py
+```
 
 ## Run it
 
@@ -115,9 +153,11 @@ prompts/planner.md         the planner's prompt
 data/tau_retail/           db.json and policy.md from tau-bench (see NOTICE.md)
 scripts/load_data.py       tau-bench JSON -> SQLite
 scripts/ask.py             send one message to the agent from the terminal
+scripts/build_knowledge.py embed the policy and products into the knowledge base
 src/customer_support_agent/db.py      SQLite connection, schema, and loading the store
 src/customer_support_agent/store.py   tool logic as plain functions (no LLM), with the rules
 src/customer_support_agent/agent.py   the LangChain agent and the LangGraph workflow that runs it
+src/customer_support_agent/knowledge.py  the knowledge base: documents, embeddings, search
 evals/                     all eval code: the golden dataset, harness, metrics and checks
 ```
 

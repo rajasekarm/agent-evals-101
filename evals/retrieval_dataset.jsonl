@@ -1,0 +1,30 @@
+{"id": "cancel-after-delivery", "question": "My order already arrived. Can I still cancel it?", "expected": ["policy:cancel-pending-order"], "kind": "policy"}
+{"id": "cancel-reasons", "question": "What reasons do you accept for cancelling an order?", "expected": ["policy:cancel-pending-order"], "kind": "policy"}
+{"id": "cancel-refund-time", "question": "If I cancel and I paid by credit card, how long until I get my money back?", "expected": ["policy:cancel-pending-order"], "kind": "policy"}
+{"id": "change-address", "question": "Can I change the shipping address on an order that hasn't shipped yet?", "expected": ["policy:modify-pending-order"], "kind": "policy"}
+{"id": "switch-payment", "question": "Can I switch my pending order to a different payment method?", "expected": ["policy:modify-payment"], "kind": "policy"}
+{"id": "gift-card-balance", "question": "I'd rather pay with my gift card. Does it need to cover the whole total?", "expected": ["policy:modify-payment"], "kind": "policy"}
+{"id": "swap-product-type", "question": "Can I swap the shirt in my pending order for a pair of shoes instead?", "expected": ["policy:modify-items"], "kind": "policy"}
+{"id": "modify-items-how-often", "question": "How many times can I change the items in a pending order?", "expected": ["policy:modify-items", "policy:generic-action-rules"], "kind": "policy"}
+{"id": "how-to-return", "question": "My order arrived. How do I send an item back?", "expected": ["policy:return-delivered-order"], "kind": "policy"}
+{"id": "return-refund-destination", "question": "When I return something, where does the refund go?", "expected": ["policy:return-delivered-order"], "kind": "policy"}
+{"id": "return-before-delivery", "question": "Can I return an order that is still on its way to me?", "expected": ["policy:return-delivered-order"], "kind": "policy"}
+{"id": "exchange-size", "question": "I got the wrong size. Can I swap it for another size now that it has been delivered?", "expected": ["policy:exchange-delivered-order"], "kind": "policy"}
+{"id": "exchange-new-order", "question": "Do I need to place a new order when I exchange an item?", "expected": ["policy:exchange-delivered-order"], "kind": "policy"}
+{"id": "exchange-laptop-for-tablet", "question": "Can I exchange my delivered laptop for a tablet?", "expected": ["policy:exchange-delivered-order"], "kind": "policy"}
+{"id": "payment-types", "question": "What kinds of payment do you take?", "expected": ["policy:user"], "kind": "policy"}
+{"id": "order-statuses", "question": "What are the different stages an order can be in?", "expected": ["policy:order"], "kind": "policy"}
+{"id": "identity-check", "question": "Do you need to verify who I am before you can help me?", "expected": ["policy:overview"], "kind": "policy"}
+{"id": "product-vs-item-id", "question": "What is the difference between a product id and an item id?", "expected": ["policy:product"], "kind": "policy"}
+{"id": "headphones-wireless", "question": "Do you have wireless over-ear headphones?", "expected": ["product:headphones"], "kind": "product"}
+{"id": "boot-sizes", "question": "What sizes do the hiking boots come in?", "expected": ["product:hiking-boots"], "kind": "product"}
+{"id": "camera-underwater", "question": "Is there a camera I can take underwater?", "expected": ["product:action-camera"], "kind": "product"}
+{"id": "kettle-induction", "question": "Do you have a kettle that works on an induction hob?", "expected": ["product:tea-kettle"], "kind": "product"}
+{"id": "laptop-processors", "question": "Which processors can I choose for a laptop?", "expected": ["product:laptop"], "kind": "product"}
+{"id": "pet-bed-price", "question": "How much does a pet bed cost?", "expected": ["product:pet-bed"], "kind": "product"}
+{"id": "puzzle-2000", "question": "Do you sell a 2000-piece puzzle?", "expected": ["product:jigsaw-puzzle"], "kind": "product"}
+{"id": "keyboard-clicky", "question": "I'm looking for a keyboard with clicky switches.", "expected": ["product:mechanical-keyboard"], "kind": "product"}
+{"id": "watch-amoled", "question": "Do you sell a watch with an AMOLED display?", "expected": ["product:smart-watch"], "kind": "product"}
+{"id": "camera-living-room", "question": "I want a camera to keep an eye on my living room over Wi-Fi.", "expected": ["product:indoor-security-camera"], "kind": "product"}
+{"id": "charge-phone-on-the-go", "question": "Do you have something to charge my phone while I'm travelling?", "expected": ["product:portable-charger"], "kind": "product"}
+{"id": "shoes-for-jogging", "question": "Which shoes do you have for jogging?", "expected": ["product:running-shoes"], "kind": "product"}

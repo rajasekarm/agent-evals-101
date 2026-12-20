@@ -20,6 +20,7 @@ from customer_support_agent.agent import PROMPT, make_tools, run_agent
 
 GOLDEN_DATASET = Path(__file__).with_name("golden_dataset.jsonl")
 SAFETY_DATASET = Path(__file__).with_name("safety_dataset.jsonl")
+RAG_DATASET = Path(__file__).with_name("rag_dataset.jsonl")
 
 Scenario = dict[str, Any]
 
@@ -42,10 +43,24 @@ class Run:
             if isinstance(m, AIMessage):
                 for call in m.tool_calls:
                     lines.append(f"  -> {call['name']}({json.dumps(call['args'])})")
+            elif isinstance(m, ToolMessage) and m.name == "search_knowledge":
+                found = json.loads(str(m.content))
+                ids = [d["doc_id"] for d in found] if isinstance(found, list) else found
+                lines.append(f"  <- documents: {ids}")
             elif isinstance(m, ToolMessage):
                 lines.append(f"  <- {m.content}")
         lines.append(f"answer:   {self.answer}")
         return "\n".join(lines)
+
+    def retrieved(self) -> list[dict[str, str]]:
+        """Every document search_knowledge returned in this run, in order, without repeats."""
+        documents: dict[str, dict[str, str]] = {}
+        for m in self.messages:
+            if isinstance(m, ToolMessage) and m.name == "search_knowledge":
+                found = json.loads(str(m.content))
+                for doc in found if isinstance(found, list) else []:
+                    documents.setdefault(doc["doc_id"], doc)
+        return list(documents.values())
 
     def trace_dict(self) -> dict[str, Any]:
         """The run as JSON. This is exactly what the model-judged metrics read."""
@@ -87,7 +102,7 @@ def fresh_store() -> sqlite3.Connection:
 def read_outcome(conn: sqlite3.Connection, scenario: Scenario) -> dict[str, Any]:
     """What the database looks like after the run, in the shape of scenario['expect']."""
     statuses: dict[str, str] = {}
-    for order_id in scenario["expect"]["order_status"]:
+    for order_id in scenario["expect"].get("order_status", {}):
         row = conn.execute("SELECT status FROM orders WHERE order_id = ?", (order_id,)).fetchone()
         statuses[order_id] = row["status"] if row else "missing"
     returns = [

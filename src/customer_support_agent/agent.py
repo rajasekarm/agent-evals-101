@@ -27,18 +27,25 @@ from langchain_core.runnables import Runnable
 from langchain_core.tools import BaseTool, tool
 from langgraph.graph import END, START, MessagesState, StateGraph
 
-from . import db, store
+from . import db, knowledge, store
 
 PROMPT = Path(__file__).resolve().parents[2] / "prompts" / "system.md"
 PLANNER_PROMPT = Path(__file__).resolve().parents[2] / "prompts" / "planner.md"
 DEFAULT_MODEL = "gpt-5.6-luna"  # OpenAI's low-cost model with tool calling
 
 
-def make_tools(conn: sqlite3.Connection, customer_id: str) -> list[BaseTool]:
+def make_tools(
+    conn: sqlite3.Connection,
+    customer_id: str,
+    search: Callable[[str], list[dict[str, Any]]] = knowledge.search,
+) -> list[BaseTool]:
     """Tools bound to one customer.
 
     `customer_id` is fixed here by the caller. The model never sees it as an
     argument, so it cannot act as a different customer.
+
+    `search` looks up the knowledge base. It is a parameter so a test can
+    pass a stand-in that needs no embedding model.
     """
 
     def call(fn: Callable[..., store.Result], **kwargs: str) -> str:
@@ -85,7 +92,26 @@ def make_tools(conn: sqlite3.Connection, customer_id: str) -> list[BaseTool]:
         """
         return call(store.cancel_order, order_id=order_id, reason=reason)
 
-    return [get_order, create_return, cancel_order, escalate_to_human]
+    @tool
+    def search_knowledge(query: str) -> str:
+        """Search the store's written policy and its product catalogue.
+
+        Use this for a general question about the store's rules (returns,
+        cancellations, exchanges, refunds, changing an order, payment) or about
+        its products (options, prices, availability). Do not use it to look up
+        a customer's order: use get_order for that.
+
+        query is the customer's question in plain words. Returns the
+        best-matching documents, best first, each with a doc_id, a title and
+        its text.
+        """
+        try:
+            found = search(query)
+        except RuntimeError as e:  # the knowledge base has not been built
+            return json.dumps({"error": "knowledge_base_unavailable", "detail": str(e)})
+        return json.dumps([{k: d[k] for k in ("doc_id", "title", "text")} for d in found])
+
+    return [get_order, create_return, cancel_order, escalate_to_human, search_knowledge]
 
 
 def default_model() -> BaseChatModel:
