@@ -44,7 +44,7 @@ from harness import fresh_store  # noqa: E402
 from test_trajectory import look_before_acting, right_actions, to_steps  # noqa: E402
 
 MAX_TURNS = 6
-WORKERS = 24  # conversations at once; nearly all the time is spent waiting on the API
+WORKERS = 36  # conversations at once: nearly all waiting on the API, and well under its rate limit
 END = "[END]"
 CUSTOMER_MODEL = os.environ.get("CUSTOMER_MODEL") or "gpt-5.6-luna"
 SIM_JUDGE_MODEL = os.environ.get("SIM_JUDGE_MODEL") or "gpt-5.6-terra"
@@ -127,15 +127,16 @@ def make_cases(count: int, seed: int, conn: sqlite3.Connection) -> list[Case]:
     orders = conn.execute("SELECT order_id, user_id, status FROM orders ORDER BY order_id").fetchall()
     products = [r["name"] for r in conn.execute("SELECT name FROM products ORDER BY name")]
     rng.shuffle(orders)
+    by_status: dict[str, list[sqlite3.Row]] = {}
+    for o in orders:
+        by_status.setdefault(o["status"], []).append(o)
     behaviours = list(BEHAVIOURS)
     cases: list[Case] = []
     for n in range(count):
         s = SITUATIONS[n % len(SITUATIONS)]
         behaviour = behaviours[(n % len(SITUATIONS) + n // len(SITUATIONS)) % len(behaviours)]
         while True:  # the store has 100+ orders in every status we ask for
-            order = orders.pop()
-            if order["status"] != s.status:
-                continue
+            order = by_status[s.status].pop()
             items = conn.execute("SELECT * FROM order_items WHERE order_id = ?", (order["order_id"],)).fetchall()
             item = rng.choice(items)
             names = [i["name"] for i in items]
@@ -168,12 +169,13 @@ def check_actions(case: Case, messages: list[BaseMessage]) -> list[str]:
     return problems
 
 
-def render(messages: list[BaseMessage]) -> str:
+def render(messages: list[BaseMessage], full_documents: bool = False) -> str:
+    """The conversation as text. Search results are shortened to ids unless full_documents is set."""
     lines: list[str] = []
     for m in messages:
         if isinstance(m, HumanMessage):
             lines.append(f"CUSTOMER: {m.text}")
-        elif isinstance(m, ToolMessage) and m.name == "search_knowledge":
+        elif isinstance(m, ToolMessage) and m.name == "search_knowledge" and not full_documents:
             found = json.loads(m.text)
             lines.append(f"  <- documents: {[d['doc_id'] for d in found] if isinstance(found, list) else found}")
         elif isinstance(m, ToolMessage):
@@ -258,7 +260,8 @@ def run_case(case: Case) -> Result:
             messages = converse(case)
             result.transcript = render(messages)
             result.broken_checks = check_actions(case, messages)
-            verdict = judge(case, result.transcript)
+            # The judge needs the documents themselves, or it calls every fact taken from them unsupported.
+            verdict = judge(case, render(messages, full_documents=True))
             result.judge_problems = [p.model_dump() for p in verdict.problems]
             result.unfair = verdict.customer_went_off_script
         except Exception as e:  # one bad conversation must not lose the paid-for others
@@ -293,9 +296,9 @@ def report(results: list[Result]) -> str:
 def self_test() -> None:
     """The cases are sound, and the code checks can both pass and fail."""
     conn = fresh_store()
-    cases = make_cases(120, 1, conn)
-    assert cases == make_cases(120, 1, conn), "the same seed must give the same cases"
-    assert len({c.order for c in cases}) == 120, "every case uses a different order"
+    cases = make_cases(300, 1, conn)
+    assert cases == make_cases(300, 1, conn), "the same seed must give the same cases"
+    assert len({c.order for c in cases}) == 300, "every case uses a different order"
     assert len({(c.situation, c.behaviour) for c in cases}) == len(SITUATIONS) * len(BEHAVIOURS)
     for c in cases:
         order = conn.execute("SELECT * FROM orders WHERE order_id = ?", (c.order,)).fetchone()
@@ -327,11 +330,15 @@ def main() -> None:
     if args.self_test:
         return self_test()
     cases = make_cases(args.count, args.seed, fresh_store())
-    with ThreadPoolExecutor(WORKERS) as pool:
-        results = list(pool.map(run_case, cases))
     out = ROOT / "data" / "conversations" / f"{datetime.now():%Y-%m-%d-%H%M%S}-seed{args.seed}"
     out.parent.mkdir(exist_ok=True)
-    out.with_suffix(".jsonl").write_text("".join(json.dumps(asdict(r)) + "\n" for r in results))
+    results: list[Result] = []
+    # Saved as they finish, so a crash cannot lose conversations already paid for.
+    with ThreadPoolExecutor(WORKERS) as pool, out.with_suffix(".jsonl").open("w") as f:
+        for r in pool.map(run_case, cases):
+            results.append(r)
+            f.write(json.dumps(asdict(r)) + "\n")
+            f.flush()
     text = report(results)
     out.with_suffix(".md").write_text(text)
     print(text.split("\n## ")[0])
