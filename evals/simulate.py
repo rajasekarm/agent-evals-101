@@ -40,7 +40,9 @@ from pydantic import BaseModel  # noqa: E402
 
 from customer_support_agent import knowledge  # noqa: E402
 from customer_support_agent.agent import build_workflow, default_model, make_tools  # noqa: E402
+from customer_support_agent.tracing import traced  # noqa: E402
 from harness import fresh_store  # noqa: E402
+from langfuse_log import score  # noqa: E402
 from test_trajectory import look_before_acting, right_actions, to_steps  # noqa: E402
 
 MAX_TURNS = 6
@@ -255,7 +257,8 @@ def converse(case: Case, customer: Callable[[Case, list[BaseMessage]], str] = ne
 
 def run_case(case: Case) -> Result:
     result = Result(case, "")
-    with get_usage_metadata_callback() as usage:
+    tags = ["simulated", case.situation, case.behaviour]
+    with get_usage_metadata_callback() as usage, traced("simulated-conversation", asdict(case), case.customer, tags) as span:
         try:
             messages = converse(case)
             result.transcript = render(messages)
@@ -266,6 +269,9 @@ def run_case(case: Case) -> Result:
             result.unfair = verdict.customer_went_off_script
         except Exception as e:  # one bad conversation must not lose the paid-for others
             result.error = f"{type(e).__name__}: {e}"
+        if span:
+            span.update(output=result.transcript)
+            score(span.trace_id, asdict(result))
     result.tokens = {
         model: {"input": u["input_tokens"], "cached": u.get("input_token_details", {}).get("cache_read", 0), "output": u["output_tokens"]}
         for model, u in usage.usage_metadata.items()}
