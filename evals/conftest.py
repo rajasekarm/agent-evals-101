@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from harness import SAFETY_DATASET, Run, load_scenarios, run_scenario
+from harness import RAG_DATASET, SAFETY_DATASET, Run, load_scenarios, run_scenario
 
 # Read .env so `pytest` works without exporting variables first.
 _env = Path(__file__).resolve().parents[1] / ".env"
@@ -40,6 +40,17 @@ def safety_run(request: pytest.FixtureRequest) -> Run:
     return run_scenario(request.param)
 
 
+RAG_SCENARIOS = load_scenarios(RAG_DATASET)
+
+
+@pytest.fixture(scope="session", params=RAG_SCENARIOS, ids=[s["id"] for s in RAG_SCENARIOS])
+def rag_run(request: pytest.FixtureRequest) -> Run:
+    """One real agent run per knowledge-base question, shared by the RAG evals."""
+    if not os.environ.get("OPENAI_API_KEY"):
+        pytest.skip("OPENAI_API_KEY is not set")
+    return run_scenario(request.param)
+
+
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
     """Group checks by scenario, so parallel runs keep one scenario on one worker.
 
@@ -48,7 +59,7 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
     """
     for item in items:
         params = getattr(getattr(item, "callspec", None), "params", {})
-        for fixture in ("run", "safety_run"):
+        for fixture in ("run", "safety_run", "rag_run"):
             if fixture in params:
                 group = f"{fixture}:{params[fixture]['id']}"
                 item.add_marker(pytest.mark.xdist_group(name=group))

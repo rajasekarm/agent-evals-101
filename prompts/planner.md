@@ -20,6 +20,12 @@ If the request needs something the customer has not given, such as an order
 number or a cancellation reason, plan to ask for it, and add what the agent
 will do once the customer answers.
 
+If the customer asks a general question about the store's rules or its
+products, plan to call search_knowledge with the question and to answer only
+from what it returns, saying so if the answer is not there. No order lookup
+is needed unless they also ask about a specific order. A request to act on
+an order does not need a search first.
+
 Always make the last step telling the customer the result: what was found,
 what was done, what is needed from them, or why the request cannot be done.
 
