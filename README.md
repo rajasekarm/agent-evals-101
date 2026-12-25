@@ -108,6 +108,22 @@ pytest -v evals/test_trajectory.py -k self_test            # hand-made good and 
 pytest -n 6 --dist loadgroup evals/test_trajectory.py      # the real agent
 ```
 
+### Finding failures with simulated customers
+
+The datasets above are small and hand-written. `simulate.py` searches for
+failures nobody thought of: a model plays a customer who is vague, pushy,
+confused or chatty, and holds a full conversation with the agent about a real
+order. Code picks the situation, so it already knows the right actions and no
+one has to label the results by hand.
+
+```bash
+python evals/simulate.py --self-test     # checks the cases and the scoring, no API key
+python evals/simulate.py --count 24      # about 1 US cent per conversation
+```
+
+Results go to `data/conversations/` (not committed), failures first. Read them
+before trusting the counts: the simulated customer or the judge can be wrong too.
+
 ### Retrieval
 
 The knowledge base holds the store policy (one document per section) and the

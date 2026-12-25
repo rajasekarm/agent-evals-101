@@ -21,7 +21,7 @@ if env.exists():
     for line in env.read_text().splitlines():
         key, sep, value = line.partition("=")
         if sep and value.strip() and not key.strip().startswith("#"):
-            os.environ.setdefault(key.strip(), value.strip())
+            os.environ.setdefault(key.strip(), value.strip().strip("\"'"))
 
 from customer_support_agent import db, knowledge  # noqa: E402
 

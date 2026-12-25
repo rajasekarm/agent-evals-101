@@ -13,7 +13,7 @@ if _env.exists():
     for line in _env.read_text().splitlines():
         key, sep, value = line.partition("=")
         if sep and value.strip() and not key.strip().startswith("#"):
-            os.environ.setdefault(key.strip(), value.strip())
+            os.environ.setdefault(key.strip(), value.strip().strip("\"'"))
 
 SCENARIOS = load_scenarios()
 
