@@ -126,6 +126,27 @@ python evals/simulate.py --count 24      # about 1 US cent per conversation
 Results go to `data/conversations/` (not committed), failures first. Read them
 before trusting the counts: the simulated customer or the judge can be wrong too.
 
+### Seeing runs in Langfuse
+
+Optional. Put `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and
+`LANGFUSE_BASE_URL` in `.env`, and every agent run is recorded in that
+Langfuse project: the plan, each model call, each tool call and the answer.
+Simulated conversations also carry their check results as scores. The improvement
+loop's practice conversations are recorded too, but not its hidden exam. Without
+the keys nothing is sent.
+
+Conversations saved before the keys were set can be imported, with no model
+calls:
+
+```bash
+python evals/langfuse_log.py --self-test                    # no keys, sends nothing
+python evals/langfuse_log.py data/conversations/<run>.jsonl
+```
+
+An imported conversation has its messages, tool calls and scores, but not the
+real time or cost of each step, which were not saved. The scores of the pytest
+evals stay in pytest.
+
 ### The improvement loop
 
 `improve.py` uses those conversations to improve the agent by itself. The model
@@ -225,6 +246,7 @@ src/customer_support_agent/db.py      SQLite connection, schema, and loading the
 src/customer_support_agent/store.py   tool logic as plain functions (no LLM), with the rules
 src/customer_support_agent/confirm.py the customer's yes, checked in code before any change to an order
 src/customer_support_agent/agent.py   the LangChain agent and the LangGraph workflow that runs it
+src/customer_support_agent/tracing.py   sends runs to Langfuse when its keys are set
 src/customer_support_agent/knowledge.py  the knowledge base: documents, embeddings, search
 evals/                     all eval code: the golden dataset, harness, metrics and checks
 ```

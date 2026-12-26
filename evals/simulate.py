@@ -24,6 +24,7 @@ import sys
 from collections import Counter
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -40,7 +41,9 @@ from pydantic import BaseModel  # noqa: E402
 
 from customer_support_agent import knowledge, store  # noqa: E402
 from customer_support_agent.agent import build_workflow, default_model, make_tools  # noqa: E402
+from customer_support_agent.tracing import traced  # noqa: E402
 from harness import fresh_store  # noqa: E402
+from langfuse_log import score  # noqa: E402
 from test_trajectory import CHANGES_ORDER, look_before_acting, right_actions, to_steps  # noqa: E402
 
 MAX_TURNS = 8  # a change to an order takes one more turn, for the yes
@@ -284,9 +287,13 @@ def converse(case: Case, customer: Callable[[Case, list[BaseMessage]], str] = ne
     return messages
 
 
-def run_case(case: Case, judged: bool = True) -> Result:
+def run_case(case: Case, judged: bool = True, record: bool = True) -> Result:
+    """`record=False` keeps the conversation out of Langfuse, for the ones nobody should read."""
     result = Result(case, "")
-    with get_usage_metadata_callback() as usage:
+    tags = ["simulated", case.situation, case.behaviour]
+    with get_usage_metadata_callback() as usage, (
+        traced("simulated-conversation", asdict(case), case.customer, tags) if record else nullcontext()
+    ) as span:
         try:
             messages = converse(case, plans=result.plans)
             result.transcript = render(messages)
@@ -298,6 +305,9 @@ def run_case(case: Case, judged: bool = True) -> Result:
                 result.unfair = verdict.customer_went_off_script
         except Exception as e:  # one bad conversation must not lose the paid-for others
             result.error = f"{type(e).__name__}: {e}"
+        if span:
+            span.update(output=result.transcript)
+            score(span.trace_id, asdict(result), judged)
     result.tokens = {
         model: {"input": u["input_tokens"], "cached": u.get("input_token_details", {}).get("cache_read", 0), "output": u["output_tokens"]}
         for model, u in usage.usage_metadata.items()}

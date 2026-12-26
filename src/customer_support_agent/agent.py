@@ -33,6 +33,7 @@ from langgraph.graph import END, START, MessagesState, StateGraph
 from typing_extensions import TypedDict  # pydantic needs this one before Python 3.12
 
 from . import confirm, db, knowledge, store
+from .tracing import traced
 
 PROMPT = Path(__file__).resolve().parents[2] / "prompts" / "system.md"
 PLANNER_PROMPT = Path(__file__).resolve().parents[2] / "prompts" / "planner.md"
@@ -271,4 +272,8 @@ def run_agent(
     """
     conn = conn or db.connect()
     workflow = build_workflow(model or default_model(), make_tools(conn, customer_id))
-    return workflow.invoke({"messages": [*(history or []), HumanMessage(message)], "plan": ""})
+    with traced("customer-message", input=message, user_id=customer_id) as span:
+        state = workflow.invoke({"messages": [*(history or []), HumanMessage(message)], "plan": ""})
+        if span:
+            span.update(output=state["messages"][-1].text)
+    return state

@@ -28,6 +28,12 @@ OWNER = SCENARIOS["return-delivered-item"]["customer"]
 PENDING_OWNER = SCENARIOS["cancel-pending-order"]["customer"]
 
 
+@pytest.fixture(autouse=True)
+def not_in_langfuse(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These conversations are made up, so they must not appear among the real ones."""
+    monkeypatch.delenv("LANGFUSE_PUBLIC_KEY", raising=False)
+
+
 class Scripted(BaseChatModel):
     """Plays the given moves in order: a tuple is a tool call, a string is a reply. The planner gets no move."""
 

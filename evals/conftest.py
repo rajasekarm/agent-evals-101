@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from customer_support_agent import tracing
 from harness import RAG_DATASET, SAFETY_DATASET, Run, load_scenarios, run_scenario
 
 # Read .env so `pytest` works without exporting variables first.
@@ -49,6 +50,11 @@ def rag_run(request: pytest.FixtureRequest) -> Run:
     if not os.environ.get("OPENAI_API_KEY"):
         pytest.skip("OPENAI_API_KEY is not set")
     return run_scenario(request.param)
+
+
+def pytest_sessionfinish() -> None:
+    """Parallel test workers can exit without the usual clean-up, so send traces now."""
+    tracing.flush()
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:

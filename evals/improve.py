@@ -287,7 +287,7 @@ def run_paid(budget: Budget, folder: Path, prompts: Prompts, cases: list[Case], 
         budget.hold(CONVERSATION_MAX)
         spent = CONVERSATION_MAX
         try:
-            result = simulate.run_case(case, judged=False)
+            result = simulate.run_case(case, judged=False, record=save)
             spent = cost(result.tokens)
             return result
         finally:
@@ -388,7 +388,7 @@ def main() -> None:
             log("No edit helped, so there is nothing to examine. prompts/ is unchanged.")
             return
         log("\nExam: conversations the loop never saw, original prompts then improved prompts")
-        # Not saved: reading the exam's conversations would make them practice.
+        # Not saved, and not sent to Langfuse: reading the exam's conversations would make them practice.
         before, after = on_shared(*(score(run_paid(budget, folder, p, exam, save=False)) for p in (original, best)))
         for g in sorted(before | after):
             log(f"  {g}: {before[g]} -> {after[g]}")
