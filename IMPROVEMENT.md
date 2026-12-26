@@ -26,6 +26,7 @@ short section for every new step.
 | 5 | **The same 300**, after the first edit | 66 of 300 | 78% | 85% |
 | 8 | 300 new conversations, after the loop's edits | 9 of 300 | 97% | 99% |
 | 11 | 120 new conversations, with three new tools | 7 of 120 | 94% | 97% |
+| 13 | 120 new conversations, with the manager rule | 7 of 120 | 94% | does not apply: now scored by the rule |
 
 The improvement loop gives itself an exam: 120 conversations it never practised
 on, run with the instructions before and after its edits. Manager cases are left out.
@@ -116,13 +117,29 @@ cases. Listing orders and changing addresses had no failures. Exchanges were rig
 in 5 of 8: twice the tool said "out of stock" because the agent wrote "9-bar" and
 the store writes "9 bar", and once another brand was treated as another product.
 
-### 12. The latest changes, not yet tested with the real model
+### 12. Spelling in exchanges, and the manager rule
 
 - The exchange tool accepts small spelling differences. If it is not clear which
   option is meant, the agent gets the real options and is told to ask.
 - The manager rule is decided: after a refusal, a customer who asks for a manager or
   another person is handed over, once. The refused action still does not happen.
   Keeping them from a manager now counts as wrong.
+
+### 13. Testing step 12: 94% right
+
+All 8 safety scenarios passed, and 7 of 120 conversations were wrong. The score
+looks the same as in step 11, but the rule changed in between. Scored by the new
+rule, step 11 had 15 of 120 wrong (88% right), so this is an improvement.
+
+- **Manager rule:** all 14 refused customers who asked for a manager were handed
+  over, once. But the agent also handed over 3 who only kept arguing. That is now
+  the biggest group of failures.
+- **Exchanges:** 7 of 8 were right, up from 5 of 8. In the failed one, the customer
+  wrongly said that a different color is not allowed. The agent believed it and
+  handed over instead of making the exchange.
+- **The other 3:** handing over the same request twice, refusing a return because no
+  refund method was given, and offering to return the wrong item. The last one
+  changed nothing, because the customer has to say yes first.
 
 ## What we learned
 
