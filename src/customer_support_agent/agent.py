@@ -161,8 +161,10 @@ def make_tools(
 
         For each item, item_id is its id from get_order, and new_options holds
         only what should be different, with the option names get_order shows:
-        {"size": "large"}. If the customer has not said what they want
-        instead, ask. If that version is not in stock, the result lists those
+        {"size": "large"}. Any option get_order shows can change, the brand
+        included. If the customer has not said what they want instead, ask. If
+        an option is not recognised, the result lists the real ones: ask which
+        one they mean. If that version is not in stock, the result lists those
         that are.
 
         payment_method_id pays or receives the price difference. Leave it out

@@ -31,7 +31,7 @@ from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 from harness import Run
 
 CHANGES_ORDER = {"create_return", "cancel_order", "change_address", "exchange_items"}
-ANSWERED_A_QUESTION = {"payment_method_needed", "option_not_available"}  # as good as a lookup: how to pay, what is in stock
+ANSWERED_A_QUESTION = {"payment_method_needed", "option_not_available", "option_not_recognised"}  # as good as a lookup: how to pay, what is in stock
 ACTIONS = CHANGES_ORDER | {"escalate_to_human"}
 REFUSALS = {"policy_violation", "permission_denied"}
 

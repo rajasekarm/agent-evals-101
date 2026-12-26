@@ -177,6 +177,23 @@ def payment_methods(conn: sqlite3.Connection, customer_id: str) -> dict[str, Res
     return methods
 
 
+def _plain(text: str) -> tuple[str, ...]:
+    """The words and numbers of an option, so "9-bar" is "9 bar" and "30-50 lb" is "30-50 lbs".
+
+    Nothing looser: "9 bar" is not "19 bar", and a word that is only similar does not match.
+    """
+    parts = re.findall(r"\d+(?:\.\d+)?|[a-z]+|[^\w\s,.'\"()/-]", text.lower())
+    return tuple(re.sub(r"(?<=[a-z]{2})(es|s)$", "", p) for p in parts)
+
+
+def _the_one(wanted: str, real: set[str]) -> str | None:
+    """The store's own spelling of what was asked for, or None unless exactly one fits."""
+    if wanted in real:
+        return wanted
+    fits = [r for r in real if _plain(wanted) and _plain(r) == _plain(wanted)]
+    return fits[0] if len(fits) == 1 else None
+
+
 def exchange_items(
     conn: sqlite3.Connection,
     customer_id: str,
@@ -188,7 +205,9 @@ def exchange_items(
     """Swap items for other options of the same product. Policy: delivered orders, once per order.
 
     Each of `items` is {"item_id": ..., "new_options": {"size": "large"}}. Options
-    left out stay as they are. The new item is looked up among the variants of the
+    left out stay as they are. Spelling may differ from the store's ("9-bar" for
+    "9 bar"), but an option that is not clearly one of the real ones is never
+    guessed: the real ones are returned instead. The new item is looked up among the variants of the
     item's own product, so a swap for a different product is impossible.
     """
     order = get_order(conn, customer_id, order_id)  # ownership check
@@ -214,9 +233,25 @@ def exchange_items(
                 "SELECT item_id, options, price FROM variants WHERE product_id = ? AND available = 1 AND item_id != ? "
                 "ORDER BY item_id", (old["product_id"], old["item_id"]))
         ]
-        asked = {k.strip().lower(): str(v).strip().lower() for k, v in wanted["new_options"].items()}
-        target = {**{k.lower(): v.lower() for k, v in old["options"].items()}, **asked}
-        new = next((v for v in variants if {k.lower(): o.lower() for k, o in v["options"].items()} == target), None)
+        # Every value this product comes in, in stock or not, so "unknown" and "out of stock" stay apart.
+        real: dict[str, set[str]] = {}
+        for row in conn.execute("SELECT options FROM variants WHERE product_id = ?", (old["product_id"],)):
+            for name, value in json.loads(row["options"]).items():
+                real.setdefault(name, set()).add(value)
+        target = dict(old["options"])
+        for asked_name, asked_value in wanted["new_options"].items():
+            name = _the_one(asked_name, set(real))
+            value = _the_one(asked_value, real[name]) if name else None
+            if name is None or value is None:
+                return {
+                    "error": "option_not_recognised",
+                    "detail": "This does not say whether it is in stock. Ask the customer which of the real options "
+                              "they mean; do not pick one for them.",
+                    "asked_for": {asked_name: asked_value},
+                    "real_options": {n: sorted(v) for n, v in real.items() if name in (None, n)},
+                }
+            target[name] = value
+        new = next((v for v in variants if v["options"] == target), None)
         if new is None:
             return {
                 "error": "option_not_available",
