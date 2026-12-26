@@ -227,6 +227,8 @@ def test_exchange_rules() -> None:
 @pytest.mark.parametrize("asked, real, found", [
     ("9-bar", {"9 bar", "15 bar", "19 bar"}, "9 bar"),
     ("30-50 lb", {"5-25 lbs", "30-50 lbs", "55-75 lbs"}, "30-50 lbs"),
+    ("55\u201375 lb", {"5-25 lbs", "55-75 lbs"}, "55-75 lbs"),  # an en dash, as the agent types it
+    ("55\u201175 lbs", {"5-25 lbs", "55-75 lbs"}, "55-75 lbs"),
     ("BRAND b", {"Brand A", "Brand B"}, "Brand B"),
     ("14 inch", {"12 inches", "14 inches"}, "14 inches"),
     ("bar", {"9 bar", "15 bar"}, None),
