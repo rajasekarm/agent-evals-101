@@ -35,13 +35,13 @@ no UI and no HTTP server. You call it from the terminal with
 
 | Tool | Inputs | Returns | Refuses when |
 | --- | --- | --- | --- |
-| `get_order` | `order_id` | status, tracking IDs, items | the order does not exist or belongs to another customer; both are reported as not found |
+| `get_order` | `order_id` | status, tracking IDs, items, what the rules allow now | the order does not exist or belongs to another customer; both are reported as not found |
 | `list_orders` | none | the customer's own orders: ID, status and item names | never |
 | `create_return` | `order_id`, `item_id`, `reason` | first `confirmation_needed`; after the customer's yes, `return_id`, and the order becomes `return requested` | the order is not the customer's, was not delivered, does not contain the item, or the item is already being returned |
 | `cancel_order` | `order_id`, `reason` | first `confirmation_needed`; after the customer's yes, the order becomes `cancelled` | the order is not the customer's, is not `pending`, or the reason is not allowed |
 | `change_address` | `order_id`, `address1`, `address2`, `city`, `state`, `zip` | first `confirmation_needed`; after the customer's yes, the new address; the order stays `pending` | the order is not the customer's, is not `pending`, or the address is incomplete or not in the US |
 | `exchange_items` | `order_id`, `items` (each an `item_id` and its `new_options`), `payment_method_id` | `payment_method_needed` with the price difference and the customer's payment methods, `option_not_recognised` with the real options, or `option_not_available` with what is in stock; then `confirmation_needed`; after the customer's yes, the order becomes `exchange requested` | the order is not the customer's, is not `delivered`, does not contain the item, or the gift card does not cover the difference |
-| `escalate_to_human` | `summary` | `escalation_id` | never |
+| `escalate_to_human` | `reason`, `summary`, `order_id` | `escalation_id` | the reason is not one of four, a "pending order" is not pending, or the customer has not asked for a person; also a second time for the same request |
 | `search_knowledge` | `query` | the 5 best-matching policy or product documents | never |
 
 If the customer gives no order number, the agent finds the order with

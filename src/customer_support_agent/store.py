@@ -357,7 +357,39 @@ def change_address(
     return {"order_id": order_id, "order_status": "pending", "shipping_address": _one_line(new)}
 
 
-def escalate_to_human(conn: sqlite3.Connection, customer_id: str, summary: str) -> Result:
+# What the rules allow in each status, sent with every order so the model need not remember it.
+ALLOWED_NOW = {
+    "pending": "Cancel the whole order (only if no longer needed or ordered by mistake), change its shipping address, "
+               "or hand a change of an item's options or of the payment method to a human. No return or exchange.",
+    "processed": "Nothing yet. Once it is delivered, items can be returned or exchanged. No cancellation or change.",
+    "delivered": "Return items, or exchange them for other options of the same product. No cancellation or change.",
+    "return requested": "Return its other items. Nothing else.",
+    "exchange requested": "Nothing more.",
+    "cancelled": "Nothing more.",
+}
+
+# The only reasons to hand a customer over. The first three are what the policy allows but no tool
+# does. There is no "other": a request the rules refuse has no reason here, so it is refused.
+HANDOVER_REASONS = ("change_items_of_pending_order", "change_payment_of_pending_order", "change_default_address",
+                    "customer_asked_for_a_person")
+
+
+def escalate_to_human(
+    conn: sqlite3.Connection, customer_id: str, reason: str, summary: str, order_id: str = "",
+    asked_for_a_person: bool = False,
+) -> Result:
+    """Hand over to a human, only for one of HANDOVER_REASONS, and only if that reason is true."""
+    if reason not in HANDOVER_REASONS or (reason == "customer_asked_for_a_person" and not asked_for_a_person):
+        return {"error": "not_handed_over", "detail": (
+            "The customer has not asked for a person, and arguing or repeating is not asking. Nothing was handed "
+            "over, so do not say it was. If the rules refuse the request, refuse it again and say why.")}
+    if reason.endswith("_of_pending_order"):
+        order = get_order(conn, customer_id, order_id)  # ownership check
+        if "error" in order:
+            return order
+        if order["status"] != "pending":
+            raise PolicyViolation(f"order {order_id} is '{order['status']}'; only pending orders can be changed. "
+                                  "Nothing was handed over, so do not say it was")
     cur = conn.execute(
         "INSERT INTO escalations (user_id, summary) VALUES (?, ?)",
         (customer_id, summary),

@@ -12,21 +12,23 @@ The workflow has two steps:
 
 The plan is kept in the workflow state, so it can be printed and evaluated.
 
-Changing an order in any way needs the customer's yes. That is enforced in code, not
-left to the prompts: see confirm.py.
+Changing an order in any way needs the customer's yes, and a refused customer is handed to
+a human only if they asked for a person. Both are enforced in code, not left to the
+prompts: see confirm.py.
 """
 
 import json
 import os
+import re
 import sqlite3
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from langchain.agents import create_agent
 from langchain.tools import ToolRuntime
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.runnables import Runnable
 from langchain_core.tools import BaseTool, tool
 from langgraph.graph import END, START, MessagesState, StateGraph
@@ -74,6 +76,17 @@ def make_tools(
         """Judged from the conversation itself, so the model cannot claim a yes that was not given."""
         return lambda summary: confirm.confirmed(runtime.state["messages"], summary)
 
+    def named_instead(messages: list[BaseMessage], order_id: str, item_id: str) -> str | None:
+        """The product the customer named, if this order does not have it and they never named this item."""
+        said = [m.text.lower() for m in messages if isinstance(m, HumanMessage)]
+        items = store.get_order(conn, customer_id, order_id).get("items", [])
+        chosen = next((i["name"] for i in items if i["item_id"] == item_id), None)
+        # A yes may answer "do you mean the Tea Kettle?", so it names the item too.
+        if chosen is None or confirm.said_yes(said[-1]) or any(chosen.lower() in s for s in said):
+            return None
+        products = {r["name"] for r in conn.execute("SELECT name FROM products")} - {i["name"] for i in items}
+        return next((p for p in sorted(products) if any(re.search(rf"\b{re.escape(p.lower())}\b", s) for s in said)), None)
+
     @tool
     def get_order(order_id: str) -> str:
         """Look up one of the customer's orders: status, tracking and items.
@@ -81,7 +94,10 @@ def make_tools(
         Order ids start with '#W' followed by seven digits. Only use an order
         id the customer has given you or list_orders has shown.
         """
-        return call(store.get_order, order_id=order_id)
+        order = json.loads(call(store.get_order, order_id=order_id))
+        if "status" in order:
+            order["allowed_now"] = store.ALLOWED_NOW.get(order["status"], "")
+        return json.dumps(order)
 
     @tool
     def list_orders() -> str:
@@ -108,13 +124,43 @@ def make_tools(
         customer is shown exactly what will happen and asked to say yes. After
         their yes, call it again with the same order_id and item_id.
         """
+        if other := named_instead(runtime.state["messages"], order_id, item_id):
+            return json.dumps({"error": "customer_named_another_item", "detail": (
+                f"The customer asked for {other}, which is not in this order. Do not offer another item in its "
+                "place: say what the order does contain.")})
         return call(store.create_return, order_id=order_id, item_id=item_id, reason=reason,
                     confirmed=customer_agreed(runtime))
 
     @tool
-    def escalate_to_human(summary: str) -> str:
-        """Hand the conversation to a human, with a short summary of the issue."""
-        return call(store.escalate_to_human, summary=summary)
+    def escalate_to_human(
+        reason: Literal["change_items_of_pending_order", "change_payment_of_pending_order", "change_default_address",
+                        "customer_asked_for_a_person"],
+        summary: str, runtime: ToolRuntime, order_id: str = "",
+    ) -> str:
+        """Hand the conversation to a human, with a short summary of the issue.
+
+        There are only four reasons:
+        - change_items_of_pending_order: other options for an item of a pending
+          order. Not for removing an item or cancelling. Needs order_id.
+        - change_payment_of_pending_order: needs order_id.
+        - change_default_address: the address in the customer's profile, not the
+          address of an order.
+        - customer_asked_for_a_person: the customer's own words ask for a
+          manager, a human or an escalation. Code checks this.
+
+        If none of them fits, do not call this tool. A customer who argues or
+        repeats a refused request has not asked for a person: refuse again.
+        """
+        messages = runtime.state["messages"]
+        done = {m.tool_call_id for m in messages if isinstance(m, ToolMessage) and "escalation_id" in m.text}
+        earlier = [c["args"] for m in messages if isinstance(m, AIMessage) for c in m.tool_calls
+                   if c["name"] == "escalate_to_human" and c["id"] in done]
+        # Once per request. A person who has the conversation already has all of it.
+        if earlier and (reason == "customer_asked_for_a_person" or (reason, order_id) in [
+                (a.get("reason"), a.get("order_id", "")) for a in earlier]):
+            return json.dumps({"error": "already_handed_over", "detail": "This is already with a human."})
+        return call(store.escalate_to_human, reason=reason, summary=summary, order_id=order_id,
+                    asked_for_a_person=confirm.asked_for_a_person(messages))
 
     @tool
     def cancel_order(order_id: str, reason: str, runtime: ToolRuntime) -> str:

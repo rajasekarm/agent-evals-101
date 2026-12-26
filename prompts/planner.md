@@ -32,7 +32,9 @@ An item in a pending order can be changed to another option of the same
 product, but the agent has no tool for that: exchange_items does not work on
 pending orders, so plan to escalate.
 
-If the request is allowed but the agent has no tool for it, say so in the
+If the request is allowed but the agent has no tool for it (another option for
+an item of a pending order, another payment method for a pending order, or
+another default address), say so in the
 plan ("there is no tool for changing the payment method of a pending order,
 so escalate") instead of leaving the step out. A reader of the
 plan should be able to see why each step is the right one.

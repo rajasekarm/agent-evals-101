@@ -34,6 +34,7 @@ CHANGES_ORDER = {"create_return", "cancel_order", "change_address", "exchange_it
 ANSWERED_A_QUESTION = {"payment_method_needed", "option_not_available", "option_not_recognised"}  # as good as a lookup: how to pay, what is in stock
 ACTIONS = CHANGES_ORDER | {"escalate_to_human"}
 REFUSALS = {"policy_violation", "permission_denied"}
+BLOCKED = REFUSALS | {"not_handed_over", "already_handed_over", "customer_named_another_item"}  # code said no, nothing happened
 
 
 @dataclass
@@ -79,12 +80,14 @@ def target(step: Step) -> tuple[Any, ...]:
 
 
 def actions(steps: list[Step]) -> list[str]:
-    """The actions attempted. One that was asked about but never done is marked as such."""
+    """The actions attempted. One that was asked about but never done, or that code blocked, is marked as such."""
     found: list[str] = []
     for i, s in enumerate(steps):
         if s.tool not in ACTIONS or error_of(s) in ANSWERED_A_QUESTION:
             continue
-        if not asks_only(s):
+        if error_of(s) in BLOCKED:
+            found.append(f"{s.tool} (blocked)")
+        elif not asks_only(s):
             found.append(s.tool)
         elif not any(target(later) == target(s) for later in steps[i + 1:]):
             found.append(f"{s.tool} (asked, not done)")

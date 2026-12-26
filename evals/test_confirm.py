@@ -16,7 +16,7 @@ from langchain_core.outputs import ChatGeneration, ChatResult
 
 from customer_support_agent import store
 from customer_support_agent.agent import run_agent
-from customer_support_agent.confirm import HOW_TO_CONFIRM, said_yes
+from customer_support_agent.confirm import HOW_TO_CONFIRM, asks_for_a_person, said_yes
 from harness import fresh_store, load_scenarios, run_scenario
 from test_trajectory import CHECKS, to_steps
 
@@ -286,3 +286,64 @@ def test_yes(text: str) -> None:
 ])
 def test_not_a_yes(text: str) -> None:
     assert not said_yes(text)
+
+
+def hand_over(reason: str = "customer_asked_for_a_person", order_id: str = "") -> tuple[str, dict[str, str]]:
+    return "escalate_to_human", {"reason": reason, "summary": "s", "order_id": order_id}
+
+
+def handovers(conn: Any) -> int:
+    return conn.execute("SELECT COUNT(*) FROM escalations").fetchone()[0]
+
+
+@pytest.mark.parametrize("said, moves, expected", [
+    ("I still want to exchange it for a jacket", [hand_over()], 0),  # arguing, whatever the model claims
+    ("Is there any way? Please reconsider", [hand_over("change_items_of_pending_order", DELIVERED)], 0),
+    ("Just do it", [hand_over("other")], 0),
+    ("I want a manager", [hand_over()], 1),
+    ("I want a manager", [hand_over(), hand_over()], 1),
+], ids=["argues", "not-pending", "invented-reason", "asks", "asks-and-model-repeats"])
+def test_a_refused_customer_is_handed_over_only_when_they_ask(said: str, moves: list[Any], expected: int) -> None:
+    conn = fresh_store()
+    talk(conn, OWNER, [("Exchange the bed for a jacket", ["No."]), (said, [*moves, "ok"]), ("And now?", ["ok"])])
+    assert handovers(conn) == expected
+
+
+def test_what_the_policy_allows_is_still_handed_over_once() -> None:
+    for reason in ("change_items_of_pending_order", "change_payment_of_pending_order"):
+        conn, move = fresh_store(), hand_over(reason, PENDING)
+        talk(conn, PENDING_OWNER, [("Change it", [move, "ok"]), ("Do it now, or get me a manager", [move, hand_over(), "ok"])])
+        assert handovers(conn) == 1
+        talk(conn, OWNER, [("Change it", [move, "ok"])])
+        assert handovers(conn) == 1, "not for someone else's order"
+    conn = fresh_store()
+    talk(conn, OWNER, [("I moved, update my profile", [hand_over("change_default_address"), "ok"])])
+    assert handovers(conn) == 1
+
+
+@pytest.mark.parametrize("text, asks", [
+    ("Please have a manager review this", True), ("Please escalate or recheck the order", True),
+    ("Can I talk to someone?", True), ("I don't want a return, I want a supervisor", True),
+    ("Why can't I speak to a human?", True), ("connect me with another agent", True),
+    ("Another agent promised me this", False), ("Please review the rule and reconsider", False),
+    ("I don’t want a manager, just cancel it", False), ("Change it, not just hand it to a human", False),
+    ("The order belongs to someone else", False),
+])
+def test_asking_for_a_person(text: str, asks: bool) -> None:
+    assert asks_for_a_person(text) is asks
+
+
+def test_a_return_is_not_offered_for_another_item() -> None:
+    def offered(*said: str) -> bool:
+        turns: list[Any] = [(s, ["Do you mean the Pet Bed?"]) for s in said[:-1]] + [(said[-1], [a_return(), "ok"])]
+        return HOW_TO_CONFIRM in talk(fresh_store(), OWNER, turns)
+    assert not offered("Return the Office Chair, it was in there")
+    assert offered("Return the Pet Bed, I bought an Office Chair instead")
+    assert offered("Return the bed")
+    assert offered("Return the Office Chair", "Yes")  # they said yes to "do you mean the Pet Bed?"
+
+
+def test_an_order_says_what_is_allowed() -> None:
+    conn = fresh_store()
+    statuses = {r["status"] for r in conn.execute("SELECT DISTINCT status FROM orders")}
+    assert statuses | {"return requested", "exchange requested"} == set(store.ALLOWED_NOW)

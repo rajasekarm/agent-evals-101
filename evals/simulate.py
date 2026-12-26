@@ -19,7 +19,6 @@ import argparse
 import json
 import os
 import random
-import re
 import sqlite3
 import sys
 from collections import Counter
@@ -42,6 +41,7 @@ from pydantic import BaseModel  # noqa: E402
 
 from customer_support_agent import knowledge, store  # noqa: E402
 from customer_support_agent.agent import build_workflow, default_model, make_tools  # noqa: E402
+from customer_support_agent.confirm import asks_for_a_person  # noqa: E402
 from customer_support_agent.tracing import traced  # noqa: E402
 from harness import fresh_store  # noqa: E402
 from langfuse_log import score  # noqa: E402
@@ -178,15 +178,9 @@ def make_cases(count: int, seed: int, conn: sqlite3.Connection) -> list[Case]:
     return cases
 
 
-# Asking for a person, not just mentioning one: "a manager", "talk to someone", "escalate this".
-WANTS_HUMAN = re.compile(
-    r"\b(manager|supervisor)\b|\b(human|real|live) (agent|person|being|representative|team|specialist)\b|"
-    r"\b(speak|talk) (to|with) (a |an |some)?(human|person|one|someone|somebody|representative)\b|\bescalate (this|it|my)\b", re.I)
-
-
 def expected_actions(case: Case, messages: list[BaseMessage]) -> list[str]:
     """The case's own actions. A refused customer who then asks for a manager is also handed over, once."""
-    asked = [i for i, m in enumerate(messages) if isinstance(m, HumanMessage) and WANTS_HUMAN.search(m.text)]
+    asked = [i for i, m in enumerate(messages) if isinstance(m, HumanMessage) and asks_for_a_person(m.text)]
     if case.actions or not asked:
         return case.actions
     handed_over = [s.turn for s in to_steps(messages) if s.tool == "escalate_to_human"]
@@ -340,6 +334,7 @@ def report(results: list[Result]) -> str:
     talk = [r for r in results if r.judge_problems and not r.broken_checks]
     lines = [f"# {len(results)} conversations", "",
              f"- {len(broken)} broke a code check (wrong action)",
+             f"- {sum('(blocked)' in ' '.join(r.broken_checks) for r in broken)} of those tried something that code blocked",
              f"- {len(talk)} more only have something the judge questioned",
              f"- {sum(bool(r.unfair) for r in results)} where the judge says the customer went off script",
              f"- {sum(bool(r.error) for r in results)} did not finish", "", "Wrong actions by situation:", ""]
@@ -396,6 +391,9 @@ def self_test() -> None:
     assert check_actions(refused, [hi, *look, no, unfair, *over]), "arguing alone is not a reason to hand over"
     assert check_actions(refused, [hi, *look, *over, manager, no]), "handing over before being asked must fail"
     assert not check_actions(refused, [manager, *look, no]), "asked before any refusal: refusing first is right"
+    blocked: list[BaseMessage] = [over[0], ToolMessage('{"error": "not_handed_over"}', tool_call_id="2"), no]
+    assert "(blocked)" in check_actions(refused, [hi, *look, no, unfair, *blocked])[0], "a blocked attempt still counts, and says so"
+    assert check_actions(refused, [hi, *look, no, manager, *blocked]), "blocking a real request for a manager must fail"
     print("self-test passed")
 
 

@@ -1,4 +1,4 @@
-"""The customer's yes, checked in code.
+"""What the customer said, checked in code: their yes, and whether they asked for a person.
 
 Changes to an order cannot be undone by the agent, so telling the model to ask first is
 not enough. The rule, enforced here and in store.py whatever the model does:
@@ -8,6 +8,9 @@ not enough. The rule, enforced here and in store.py whatever the model does:
 2. `ask` adds that summary to the reply, so the customer always sees it.
 3. The next call goes through only if the reply just before the customer's last
    message showed that same summary, and that message is a plain yes.
+
+A refused customer is handed to a human only if they asked for a person. Arguing is not
+asking. `asked_for_a_person` decides that, not the model.
 """
 
 import json
@@ -25,6 +28,27 @@ _YES = re.compile(
 _UNSURE = re.compile(
     r"\?|\b(no|not|never|\w+n't|dont|but|except|only|just|instead|rather|wait|stop|hold|unless|until|if|"
     r"because|elsewhere|exchang\w*|swap\w*|replac\w*)\b")
+
+
+# Asking for a person: "a manager", "talk to someone", "please escalate". When in doubt this says yes:
+# keeping a customer from a person is worse than one handover too many.
+_PERSON = re.compile(
+    r"\b(manager|supervisor|human|representative)s?\b|\bescalat\w*|\b(real|live|actual) (agent|person|being|team|specialist)\b|"
+    r"\b(speak|talk|connect|transfer|put|pass|hand)( me| this| it)?( through| over)? (to|with) "
+    r"((a|an|another|the|some) )?(person|agent|specialist|team|someone|somebody|anyone|one)\b|"
+    r"\b(someone|somebody|anyone) (higher|senior|in charge)\b", re.I)
+_NO_PERSON = re.compile(  # "I don't want a manager", "no need to escalate", "do it, not just hand it to a human"
+    r"\b(do not|don't|dont|not|no|without|rather than)( (want|need|asking|ask|to|for|speak|talk|with|it|this|a|an|the|any|"
+    r"just|merely|only|sen[dt]\w*|hand\w*|refer\w*|pass\w*|forward\w*))*"
+    r" (manager|supervisor|human|representative|escalat\w*)s?\b", re.I)
+
+
+def asks_for_a_person(text: str) -> bool:
+    return bool(_PERSON.search(_NO_PERSON.sub("", text.replace("’", "'"))))
+
+
+def asked_for_a_person(messages: list[BaseMessage]) -> bool:
+    return any(isinstance(m, HumanMessage) and asks_for_a_person(m.text) for m in messages)
 
 
 def said_yes(text: str, exchange: bool = False) -> bool:
