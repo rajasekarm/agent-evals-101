@@ -286,11 +286,11 @@ def judge(case: Case, transcript: str) -> Verdict:
 
 
 def converse(case: Case, customer: Callable[[Case, list[BaseMessage]], str] = next_customer_message,
-             plans: list[str] | None = None) -> list[BaseMessage]:
+             plans: list[str] | None = None, max_turns: int = MAX_TURNS) -> list[BaseMessage]:
     """Hold the conversation. Each plan the planner writes is added to `plans`, if given."""
     workflow = build_workflow(default_model(), make_tools(fresh_store(), case.customer))
     messages: list[BaseMessage] = []
-    for _ in range(MAX_TURNS):
+    for _ in range(max_turns):
         said = customer(case, messages)
         if said.replace(END, "").strip():
             state = workflow.invoke({"messages": [*messages, HumanMessage(said.replace(END, "").strip())], "plan": ""})
@@ -302,7 +302,9 @@ def converse(case: Case, customer: Callable[[Case, list[BaseMessage]], str] = ne
     return messages
 
 
-def run_case(case: Case, judged: bool = True, record: bool = True) -> Result:
+def run_case(case: Case, judged: bool = True, record: bool = True,
+             customer: Callable[[Case, list[BaseMessage]], str] = next_customer_message,
+             check: Callable[[Case, list[BaseMessage]], list[str]] = check_actions, max_turns: int = MAX_TURNS) -> Result:
     """`record=False` keeps the conversation out of MLflow and Langfuse, for the ones nobody should read."""
     result = Result(case, "")
     tags = ["simulated", framework(), case.situation, case.behaviour]
@@ -310,9 +312,9 @@ def run_case(case: Case, judged: bool = True, record: bool = True) -> Result:
         traced("simulated-conversation", asdict(case), case.customer, tags) if record else nullcontext()
     ) as span:
         try:
-            messages = converse(case, plans=result.plans)
+            messages = converse(case, customer, result.plans, max_turns)
             result.transcript = render(messages)
-            result.broken_checks = check_actions(case, messages)
+            result.broken_checks = check(case, messages)
             if judged:
                 # The judge needs the documents themselves, or it calls every fact taken from them unsupported.
                 verdict = judge(case, render(messages, full_documents=True))

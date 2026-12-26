@@ -126,6 +126,22 @@ python evals/simulate.py --count 24      # about 1 US cent per conversation
 Results go to `data/conversations/` (not committed), failures first. Read them
 before trusting the counts: the simulated customer or the judge can be wrong too.
 
+### Cases from tau2-bench
+
+`simulate.py` makes its cases from 14 situations we wrote. `tau.py` uses the 114 retail
+cases of [tau2-bench](https://github.com/sierra-research/tau2-bench) instead: people wrote
+them, customers often want several things at once, and the store is the same one.
+
+```bash
+python evals/tau.py --self-test         # free: every case can be solved here, and the scoring works
+python evals/tau.py --budget 1          # the 73 practice cases, spending at most $1
+python evals/tau.py --budget 1 --exam   # the 39 hidden exam cases: prints counts only
+```
+
+The remaining 2 cases have a right answer that the store's rules refuse. Cases that need a
+change the agent has no tool for are counted apart: there it must hand over. The score is not
+comparable with tau2-bench's own; `evals/tau.py` says why.
+
 ### Seeing runs in MLflow
 
 Optional and free: [MLflow](https://mlflow.org/docs/latest/genai/tracing/) runs on
@@ -279,7 +295,7 @@ SPEC.md                    what the agent does, its tools, data and rules
 IMPROVEMENT.md             how the agent got better, step by step, with the scores
 prompts/system.md          the agent's system prompt
 prompts/planner.md         the planner's prompt
-data/tau_retail/           db.json and policy.md from tau-bench (see NOTICE.md)
+data/tau_retail/           db.json, policy.md and tasks.json from tau2-bench (see NOTICE.md)
 scripts/load_data.py       tau-bench JSON -> SQLite
 scripts/ask.py             send one message to the agent from the terminal
 scripts/build_knowledge.py embed the policy and products into the knowledge base
@@ -295,5 +311,5 @@ evals/                     all eval code: the golden dataset, harness, metrics a
 
 ## Data credit
 
-Store data and policy: tau-bench by Sierra Research, MIT licence.
+Store data, policy and retail cases: tau2-bench by Sierra Research, MIT licence.
 See `data/tau_retail/NOTICE.md`.
