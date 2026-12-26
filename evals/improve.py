@@ -412,7 +412,7 @@ def main() -> None:
 
 def self_test() -> None:
     """Drive the whole loop with a made-up agent and a made-up improver: no model is called."""
-    cases = make_cases(60, PRACTICE_SEED, fresh_store())
+    cases = make_cases(5 * len(SITUATIONS), PRACTICE_SEED, fresh_store())
     start = {"system.md": "Be kind.\n", "planner.md": "Escalate exchanges.\n"}
     unlucky = False  # True: the next test of the fix also fails every cancellation, once
     fix = Edit(file="planner.md", old_text="Escalate exchanges.", new_text="Refuse other products.")

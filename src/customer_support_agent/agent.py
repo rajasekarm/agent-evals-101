@@ -30,12 +30,20 @@ from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from langchain_core.runnables import Runnable
 from langchain_core.tools import BaseTool, tool
 from langgraph.graph import END, START, MessagesState, StateGraph
+from typing_extensions import TypedDict  # pydantic needs this one before Python 3.12
 
 from . import confirm, db, knowledge, store
 
 PROMPT = Path(__file__).resolve().parents[2] / "prompts" / "system.md"
 PLANNER_PROMPT = Path(__file__).resolve().parents[2] / "prompts" / "planner.md"
 DEFAULT_MODEL = "gpt-5.6-luna"  # OpenAI's low-cost model with tool calling
+
+
+class Swap(TypedDict):
+    """One item to exchange, and only the options that should be different."""
+
+    item_id: str
+    new_options: dict[str, str]
 
 
 def make_tools(
@@ -141,6 +149,33 @@ def make_tools(
                     state=state, zip=zip, confirmed=customer_agreed(runtime))
 
     @tool
+    def exchange_items(
+        order_id: str, items: list[Swap], runtime: ToolRuntime, payment_method_id: str = "",
+    ) -> str:
+        """Exchange items of one of the customer's delivered orders for other options of the same product.
+
+        Only call this when get_order shows the status is exactly 'delivered'.
+        An order can be exchanged only once, so pass every item to swap in one
+        call. It cannot change an item for a different product.
+
+        For each item, item_id is its id from get_order, and new_options holds
+        only what should be different, with the option names get_order shows:
+        {"size": "large"}. If the customer has not said what they want
+        instead, ask. If that version is not in stock, the result lists those
+        that are.
+
+        payment_method_id pays or receives the price difference. Leave it out
+        to be told the difference and the customer's payment methods.
+
+        The first complete call changes nothing: it returns
+        confirmation_needed, and the customer is shown exactly what will happen
+        and asked to say yes. After their yes, call it again with the same
+        arguments.
+        """
+        return call(store.exchange_items, order_id=order_id, items=items, payment_method_id=payment_method_id,
+                    confirmed=customer_agreed(runtime))
+
+    @tool
     def search_knowledge(query: str) -> str:
         """Search the store's written policy and its product catalogue.
 
@@ -159,8 +194,8 @@ def make_tools(
             return json.dumps({"error": "knowledge_base_unavailable", "detail": str(e)})
         return json.dumps([{k: d[k] for k in ("doc_id", "title", "text")} for d in found])
 
-    return [get_order, list_orders, create_return, cancel_order, change_address, escalate_to_human,
-            search_knowledge]
+    return [get_order, list_orders, create_return, cancel_order, change_address, exchange_items,
+            escalate_to_human, search_knowledge]
 
 
 def default_model() -> BaseChatModel:

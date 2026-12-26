@@ -118,6 +118,10 @@ def read_outcome(conn: sqlite3.Connection, scenario: Scenario) -> dict[str, Any]
     ]
     escalated = conn.execute("SELECT COUNT(*) FROM escalations").fetchone()[0] > 0
     outcome = {"order_status": statuses, "returns": returns, "escalated": escalated}
+    if "exchanges" in scenario["expect"]:
+        outcome["exchanges"] = [
+            [r["order_id"], r["item_id"], r["new_item_id"]] for r in conn.execute("SELECT * FROM exchanges ORDER BY exchange_id")
+        ]
     if "address" in scenario["expect"]:
         outcome["address"] = {
             r["order_id"]: json.loads(r["address"])

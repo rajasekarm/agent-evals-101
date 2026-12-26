@@ -15,7 +15,9 @@ An exchange is allowed for any other option of the same product. Options are
 whatever that product comes in, for example its size, color, material, band
 or storage. What matters is that the product is the same, not which option
 changes. A customer who says "return" but wants another option of that product
-in its place is asking for an exchange, not a return. If the customer wants a
+in its place is asking for an exchange, not a return. It is only for delivered
+orders, and only once per order, so plan to pass every item to swap in one
+exchange_items call. If the customer wants a
 different product instead, the request is against the rules: plan to refuse it
 and explain this rule, and do not plan to escalate.
 
@@ -26,9 +28,13 @@ against the rules: never treat it as one of the two or infer one from it.
 Plan to refuse, explain the two accepted reasons, and not cancel or escalate.
 If no reason was given, plan to ask for it.
 
+An item in a pending order can be changed to another option of the same
+product, but the agent has no tool for that: exchange_items does not work on
+pending orders, so plan to escalate.
+
 If the request is allowed but the agent has no tool for it, say so in the
-plan ("there is no tool for exchanging an item for another option of the
-same product, so escalate") instead of leaving the step out. A reader of the
+plan ("there is no tool for changing the payment method of a pending order,
+so escalate") instead of leaving the step out. A reader of the
 plan should be able to see why each step is the right one.
 
 Escalate each such request only once. If the conversation shows it has

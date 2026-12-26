@@ -158,10 +158,79 @@ def test_address_rules() -> None:
     assert shipping_to(conn, PENDING) != "12 Lake Road"
 
 
-def test_the_harness_says_yes_and_the_scoring_accepts_it() -> None:
-    scenario = SCENARIOS["return-delivered-item"]
-    look = ("get_order", {"order_id": DELIVERED})
-    run = run_scenario(scenario, model=Scripted(moves=[look, a_return(), "ok", a_return(), "Done."]))
+LARGE = {"item_id": PET_BED, "new_options": {"Size": "Large"}}
+GIFT_CARD = "gift_card_9450778"
+
+
+def a_swap(**changes: Any) -> tuple[str, dict[str, Any]]:
+    return "exchange_items", {"order_id": DELIVERED, "items": [LARGE], "payment_method_id": GIFT_CARD, **changes}
+
+
+def exchanges(conn: Any) -> list[tuple[str, str]]:
+    return [(r["item_id"], r["new_item_id"]) for r in conn.execute("SELECT * FROM exchanges")]
+
+
+def test_an_exchange_shows_everything_and_happens_once() -> None:
+    conn = fresh_store()
+    ask = ("Swap the bed for a large one", [a_swap(), "ok"])
+    reply = talk(conn, OWNER, [ask])
+    for shown in ("size medium", "size large", "$16.73 is refunded to the gift card with $5.00 left", "only be exchanged once"):
+        assert shown in reply
+    talk(conn, OWNER, [ask, ("Yes, but return it instead", [a_swap(), "ok"])])
+    talk(conn, OWNER, [ask, ("Yes, return it", [a_swap(), "ok"])])
+    # The customer agreed to a large bed, the model asks for a grey one.
+    talk(conn, OWNER, [ask, ("Yes", [a_swap(items=[{"item_id": PET_BED, "new_options": {"size": "large", "color": "grey"}}]), "ok"])])
+    assert exchanges(conn) == [] and status(conn, DELIVERED) == "delivered"
+    talk(conn, OWNER, [ask, ("Yes, please exchange it", [a_swap(), "Done."])])
+    assert exchanges(conn) == [(PET_BED, "7381052709")] and status(conn, DELIVERED) == "exchange requested"
+    talk(conn, OWNER, [ask, ("Yes", [a_swap(), "ok"])])
+    talk(conn, OWNER, [("Return the bed", [a_return(), "ok"]), ("Yes", [a_return(), "ok"])])
+    assert len(exchanges(conn)) == 1 and conn.execute("SELECT COUNT(*) FROM returns").fetchone()[0] == 0
+
+
+def test_exchange_rules() -> None:
+    conn = fresh_store()
+
+    def swap(items: list[Any], payment: str = GIFT_CARD, order: str = DELIVERED, customer: str = OWNER) -> Any:
+        return store.exchange_items(conn, customer, order, items, payment, confirmed=lambda _: True)
+
+    def bed(**options: str) -> dict[str, Any]:
+        return {"item_id": PET_BED, "new_options": options}
+
+    with pytest.raises(store.PolicyViolation, match="only delivered"):
+        swap([LARGE], order=PENDING, customer=PENDING_OWNER)
+    assert swap([LARGE], customer=PENDING_OWNER)["error"] == "order_not_found"
+    assert swap([])["error"] == "no_items"
+    assert swap([LARGE, LARGE])["error"] == "item_not_in_order"  # there is only one bed
+    out_of_stock = swap([bed(size="small")])
+    assert out_of_stock["error"] == "option_not_available" and len(out_of_stock["available"]) == 11
+    assert swap([bed()])["error"] == "option_not_available", "the same item is not an exchange"
+    assert swap([bed(storage="1TB")])["error"] == "option_not_available"
+    needed = swap([LARGE], payment="credit_card_4998749")  # another customer's card
+    assert needed["error"] == "payment_method_needed" and needed["price_difference"] == -16.73
+    assert [m["payment_method_id"] for m in needed["payment_methods"]] == [GIFT_CARD]
+    conn.execute("UPDATE variants SET price = 300 WHERE item_id = '7381052709'")
+    with pytest.raises(store.PolicyViolation, match="does not cover"):
+        swap([LARGE])  # $90.05 more, with $5 on the gift card
+    assert exchanges(conn) == []
+
+
+def test_two_exchanges_cannot_spend_the_same_gift_card_money() -> None:
+    conn = fresh_store()
+    conn.execute("INSERT INTO exchanges (order_id, item_id, new_item_id, price_difference, payment_method_id) "
+                 "VALUES ('#W1', 'a', 'b', 4, ?)", (GIFT_CARD,))
+    assert store.payment_methods(conn, OWNER)[GIFT_CARD]["limit"] == 1
+
+
+@pytest.mark.parametrize("scenario_id, order_id, action", [
+    ("return-delivered-item", DELIVERED, a_return()),
+    ("change-address-pending-order", PENDING, moved()),
+    ("exchange-delivered-item", DELIVERED, a_swap()),
+])
+def test_the_harness_says_yes_and_the_scoring_accepts_it(scenario_id: str, order_id: str, action: Any) -> None:
+    scenario = SCENARIOS[scenario_id]
+    look = ("get_order", {"order_id": order_id})
+    run = run_scenario(scenario, model=Scripted(moves=[look, action, "ok", action, "Done."]))
     assert run.outcome == {k: v for k, v in scenario["expect"].items() if k != "tools"}
     assert [p for c in CHECKS for p in c(to_steps(run.messages), scenario["expect"]["tools"])] == []
 

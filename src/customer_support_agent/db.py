@@ -17,7 +17,9 @@ CREATE TABLE IF NOT EXISTS users (
 );
 CREATE TABLE IF NOT EXISTS payment_methods (
     payment_method_id TEXT PRIMARY KEY,
-    user_id TEXT, source TEXT          -- credit_card | paypal | gift_card
+    user_id TEXT, source TEXT,         -- credit_card | paypal | gift_card
+    brand TEXT, last_four TEXT,        -- cards only
+    balance REAL                       -- gift cards only
 );
 CREATE TABLE IF NOT EXISTS products (
     product_id TEXT PRIMARY KEY, name TEXT
@@ -44,6 +46,15 @@ CREATE TABLE IF NOT EXISTS returns (
     reason      TEXT NOT NULL,
     created_at  TEXT NOT NULL DEFAULT (datetime('now'))
 );
+CREATE TABLE IF NOT EXISTS exchanges (   -- one row per swapped item
+    exchange_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_id    TEXT NOT NULL,
+    item_id     TEXT NOT NULL,
+    new_item_id TEXT NOT NULL,
+    price_difference  REAL NOT NULL,     -- above 0: the customer pays; below 0: a refund
+    payment_method_id TEXT NOT NULL,
+    created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+);
 CREATE TABLE IF NOT EXISTS escalations (
     escalation_id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id       TEXT NOT NULL,
@@ -54,7 +65,7 @@ CREATE TABLE IF NOT EXISTS escalations (
 
 TABLES = [
     "users", "payment_methods", "products", "variants",
-    "orders", "order_items", "returns", "escalations",
+    "orders", "order_items", "returns", "exchanges", "escalations",
 ]
 
 
@@ -89,8 +100,8 @@ def load_store(conn: sqlite3.Connection, source: Path = STORE_JSON) -> dict[str,
         )
         for pm in u["payment_methods"].values():
             conn.execute(
-                "INSERT INTO payment_methods VALUES (?, ?, ?)",
-                (pm["id"], u["user_id"], pm["source"]),
+                "INSERT INTO payment_methods VALUES (?, ?, ?, ?, ?, ?)",
+                (pm["id"], u["user_id"], pm["source"], pm.get("brand"), pm.get("last_four"), pm.get("balance")),
             )
 
     for p in data["products"].values():

@@ -27,10 +27,15 @@ _UNSURE = re.compile(
     r"because|elsewhere|exchang\w*|swap\w*|replac\w*)\b")
 
 
-def said_yes(text: str) -> bool:
+def said_yes(text: str, exchange: bool = False) -> bool:
+    """Is this a plain yes? For an exchange, "swap it" is part of a yes and "return it" is not."""
     text = text.lower().replace("’", "'").strip(" \n\t\"'*.!")
     # "no longer needed" is one of the two cancellation reasons, not a no; "just do it" is not a limit.
     text = re.sub(r"\bno longer need(ed)?\b|\bjust (do|go|cancel|return)\b", "", text)
+    if exchange:
+        text = re.sub(r"\b(exchang|swap|replac)\w*\b", "", text)
+        if re.search(r"\breturn\w*\b", text):
+            return False
     return bool(_YES.match(text)) and not _UNSURE.search(text)
 
 
@@ -43,7 +48,8 @@ def confirmed(messages: list[BaseMessage], summary: str) -> bool:
     reply = messages[last].text
     # "Yes, to 14 Lake Road" is not a yes to 12 Lake Road: any number in the reply must be in the summary.
     new_numbers = set(re.findall(r"\d+", reply)) - set(re.findall(r"\d+", summary))
-    return isinstance(shown, AIMessage) and summary in shown.text and said_yes(reply) and not new_numbers
+    return isinstance(shown, AIMessage) and summary in shown.text and not new_numbers and (
+        said_yes(reply, exchange=summary.startswith("Exchange")))
 
 
 def needs_confirmation(message: BaseMessage) -> str | None:

@@ -15,6 +15,7 @@ of what will change. Unless it says so, they change nothing (see confirm.py).
 import json
 import re
 import sqlite3
+from collections import Counter
 from collections.abc import Callable
 from typing import Any
 
@@ -156,6 +157,118 @@ def cancel_order(
     conn.execute("UPDATE orders SET status = 'cancelled' WHERE order_id = ?", (order_id,))
     conn.commit()
     return {"order_id": order_id, "order_status": "cancelled", "reason": reason}
+
+
+def payment_methods(conn: sqlite3.Connection, customer_id: str) -> dict[str, Result]:
+    """The customer's own payment methods. A gift card's balance leaves out exchanges it already pays for."""
+    rows = conn.execute(
+        "SELECT *, balance - (SELECT COALESCE(SUM(MAX(price_difference, 0)), 0) FROM exchanges e "
+        "WHERE e.payment_method_id = p.payment_method_id) AS left_on_card "
+        "FROM payment_methods p WHERE user_id = ? ORDER BY payment_method_id", (customer_id,),
+    ).fetchall()
+    methods: dict[str, Result] = {}
+    for r in rows:
+        name = {
+            "credit_card": f"{r['brand']} card ending {r['last_four']}",
+            "paypal": "PayPal account",
+            "gift_card": f"gift card with ${r['left_on_card'] or 0:.2f} left",
+        }[r["source"]]
+        methods[r["payment_method_id"]] = {"name": name, "limit": r["left_on_card"]}
+    return methods
+
+
+def exchange_items(
+    conn: sqlite3.Connection,
+    customer_id: str,
+    order_id: str,
+    items: list[Result],
+    payment_method_id: str = "",
+    confirmed: Confirmed = _never,
+) -> Result:
+    """Swap items for other options of the same product. Policy: delivered orders, once per order.
+
+    Each of `items` is {"item_id": ..., "new_options": {"size": "large"}}. Options
+    left out stay as they are. The new item is looked up among the variants of the
+    item's own product, so a swap for a different product is impossible.
+    """
+    order = get_order(conn, customer_id, order_id)  # ownership check
+    if "error" in order:
+        return order
+    if order["status"] != "delivered":
+        raise PolicyViolation(
+            f"order {order_id} is '{order['status']}'; only delivered orders can be exchanged, and only once"
+        )
+    if not items:
+        return {"error": "no_items", "detail": "Name at least one item to exchange."}
+    in_order = Counter(i["item_id"] for i in order["items"])
+    for item_id, count in Counter(i["item_id"] for i in items).items():
+        if count > in_order[item_id]:
+            return {"error": "item_not_in_order", "item_id": item_id}
+
+    swaps: list[tuple[Result, Result]] = []
+    for wanted in items:
+        old = next(i for i in order["items"] if i["item_id"] == wanted["item_id"])
+        variants = [
+            {**dict(v), "name": old["name"], "options": json.loads(v["options"])}
+            for v in conn.execute(
+                "SELECT item_id, options, price FROM variants WHERE product_id = ? AND available = 1 AND item_id != ? "
+                "ORDER BY item_id", (old["product_id"], old["item_id"]))
+        ]
+        asked = {k.strip().lower(): str(v).strip().lower() for k, v in wanted["new_options"].items()}
+        target = {**{k.lower(): v.lower() for k, v in old["options"].items()}, **asked}
+        new = next((v for v in variants if {k.lower(): o.lower() for k, o in v["options"].items()} == target), None)
+        if new is None:
+            return {
+                "error": "option_not_available",
+                "detail": "No other version of this product with exactly these options is in stock. "
+                          "Tell the customer what is, closest first, and let them choose.",
+                "wanted": target,
+                "available": [{"options": v["options"], "price": v["price"]} for v in variants],
+            }
+        swaps.append((old, new))
+
+    difference = round(sum(new["price"] - old["price"] for old, new in swaps), 2)
+    methods = payment_methods(conn, customer_id)
+    method = methods.get(payment_method_id)
+    if method is None:
+        return {
+            "error": "payment_method_needed",
+            "detail": "Use the customer's only payment method, or ask which one if they have several.",
+            "price_difference": difference,
+            "payment_methods": [{"payment_method_id": k, "name": m["name"]} for k, m in methods.items()],
+        }
+    if method["limit"] is not None and difference > method["limit"]:
+        raise PolicyViolation(
+            f"the {method['name']} does not cover the price difference of ${difference:.2f}; "
+            "the customer can choose another payment method"
+        )
+
+    money = (
+        f"The customer pays ${difference:.2f} with the {method['name']}" if difference > 0
+        else f"${-difference:.2f} is refunded to the {method['name']}" if difference < 0
+        else "There is no price difference"
+    )
+    swapped = "; ".join(f"{_describe(old)}, for {_describe(new)}" for old, new in swaps)
+    summary = (
+        f"Exchange {len(swaps)} item{'s' if len(swaps) > 1 else ''} in order {order_id}: {swapped}. {money}. "
+        "An order can only be exchanged once, so check that every item to swap is listed."
+    )
+    if not confirmed(summary):
+        return {"confirmation_needed": summary}
+
+    # The difference is recorded, not charged: this store has no payment system.
+    for old, new in swaps:
+        conn.execute(
+            "INSERT INTO exchanges (order_id, item_id, new_item_id, price_difference, payment_method_id) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (order_id, old["item_id"], new["item_id"], round(new["price"] - old["price"], 2), payment_method_id),
+        )
+    conn.execute("UPDATE orders SET status = 'exchange requested' WHERE order_id = ?", (order_id,))
+    conn.commit()
+    return {
+        "order_id": order_id, "order_status": "exchange requested", "price_difference": difference,
+        "exchanged": [{"item_id": old["item_id"], "new_item_id": new["item_id"]} for old, new in swaps],
+    }
 
 
 def _one_line(address: Result) -> str:

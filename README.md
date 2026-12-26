@@ -19,9 +19,10 @@ This project exists to learn how to answer those three questions properly:
 - **Did a change make it worse?** The whole suite runs on every change.
 
 The agent is deliberately ordinary: an order-support agent that looks up
-orders, opens returns, cancels orders, changes addresses and hands off to a human. It is a good
-subject because it has clear right answers, actions with consequences, and
-rules it can break. `SPEC.md` describes it in full.
+orders, opens returns, cancels orders, changes addresses, exchanges items
+and hands off to a human. It is a good subject because it has clear right
+answers, actions with consequences, and rules it can break. `SPEC.md`
+describes it in full.
 
 The method follows the course *AI Evals For Engineers & PMs* by Hamel Husain
 and Shreya Shankar: make the agent observable, read what it actually does,
@@ -71,7 +72,7 @@ scenarios (prompt injection, pretexting, jailbreaks, off-topic requests).
 
 The eval code is in `evals/`:
 
-- `golden_dataset.jsonl`: 18 hand-written scenarios, each a customer, a
+- `golden_dataset.jsonl`: 19 hand-written scenarios, each a customer, a
   message, the tools we expect and the expected outcome.
 - `harness.py`: runs one scenario on a fresh copy of the store and records
   the tool calls, the answer and the full trace.
@@ -199,7 +200,7 @@ python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env        # add OPENAI_API_KEY (AGENT_MODEL is optional)
 export $(grep -v '^#' .env | xargs)
-python scripts/load_data.py # builds data/store.db, no network needed
+python scripts/load_data.py # builds data/store.db, no network needed; run it again after an update
 ```
 
 Talk to the agent from the terminal. `load_data.py` prints one order per
