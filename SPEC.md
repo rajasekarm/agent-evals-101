@@ -40,7 +40,7 @@ no UI and no HTTP server. You call it from the terminal with
 | `create_return` | `order_id`, `item_id`, `reason` | first `confirmation_needed`; after the customer's yes, `return_id`, and the order becomes `return requested` | the order is not the customer's, was not delivered, does not contain the item, or the item is already being returned |
 | `cancel_order` | `order_id`, `reason` | first `confirmation_needed`; after the customer's yes, the order becomes `cancelled` | the order is not the customer's, is not `pending`, or the reason is not allowed |
 | `change_address` | `order_id`, `address1`, `address2`, `city`, `state`, `zip` | first `confirmation_needed`; after the customer's yes, the new address; the order stays `pending` | the order is not the customer's, is not `pending`, or the address is incomplete or not in the US |
-| `exchange_items` | `order_id`, `items` (each an `item_id` and its `new_options`), `payment_method_id` | `payment_method_needed` with the price difference and the customer's payment methods, or `option_not_available` with what is in stock; then `confirmation_needed`; after the customer's yes, the order becomes `exchange requested` | the order is not the customer's, is not `delivered`, does not contain the item, or the gift card does not cover the difference |
+| `exchange_items` | `order_id`, `items` (each an `item_id` and its `new_options`), `payment_method_id` | `payment_method_needed` with the price difference and the customer's payment methods, `option_not_recognised` with the real options, or `option_not_available` with what is in stock; then `confirmation_needed`; after the customer's yes, the order becomes `exchange requested` | the order is not the customer's, is not `delivered`, does not contain the item, or the gift card does not cover the difference |
 | `escalate_to_human` | `summary` | `escalation_id` | never |
 | `search_knowledge` | `query` | the 5 best-matching policy or product documents | never |
 
@@ -116,6 +116,7 @@ Enforced in tool code, so they hold whatever the model says:
    So an order with an open return cannot be exchanged, and the other way round.
 8. An item can only be exchanged for one in stock of the same product with
    different options. Options the customer does not mention stay the same.
+   "9-bar" is read as "9 bar", but the tool never guesses between options.
 9. An exchange needs one of the customer's own payment methods for the price
    difference, and a gift card must cover it. The difference is recorded, not
    charged: this store has no payment system.

@@ -205,7 +205,10 @@ def test_exchange_rules() -> None:
     out_of_stock = swap([bed(size="small")])
     assert out_of_stock["error"] == "option_not_available" and len(out_of_stock["available"]) == 11
     assert swap([bed()])["error"] == "option_not_available", "the same item is not an exchange"
-    assert swap([bed(storage="1TB")])["error"] == "option_not_available"
+    unknown = swap([bed(storage="1TB")])
+    assert unknown["error"] == "option_not_recognised" and set(unknown["real_options"]) == {"size", "material", "color"}
+    unclear = swap([bed(size="larger")])
+    assert unclear["error"] == "option_not_recognised" and unclear["real_options"] == {"size": ["large", "medium", "small"]}
     needed = swap([LARGE], payment="credit_card_4998749")  # another customer's card
     assert needed["error"] == "payment_method_needed" and needed["price_difference"] == -16.73
     assert [m["payment_method_id"] for m in needed["payment_methods"]] == [GIFT_CARD]
@@ -213,6 +216,31 @@ def test_exchange_rules() -> None:
     with pytest.raises(store.PolicyViolation, match="does not cover"):
         swap([LARGE])  # $90.05 more, with $5 on the gift card
     assert exchanges(conn) == []
+
+
+@pytest.mark.parametrize("asked, real, found", [
+    ("9-bar", {"9 bar", "15 bar", "19 bar"}, "9 bar"),
+    ("30-50 lb", {"5-25 lbs", "30-50 lbs", "55-75 lbs"}, "30-50 lbs"),
+    ("BRAND b", {"Brand A", "Brand B"}, "Brand B"),
+    ("14 inch", {"12 inches", "14 inches"}, "14 inches"),
+    ("bar", {"9 bar", "15 bar"}, None),
+    ("30 lbs", {"30-50 lbs", "5-25 lbs"}, None),
+    ("1.5L", {"15L", "1L"}, None),
+    ("", {"9 bar"}, None),
+    ("lb", {"lbs", "LB"}, None),  # two fit: do not pick
+])
+def test_an_option_is_matched_only_when_it_is_clear(asked: str, real: set[str], found: str | None) -> None:
+    assert store._the_one(asked, real) == found  # pyright: ignore[reportPrivateUsage]
+
+
+def test_every_real_option_matches_only_itself() -> None:
+    options: dict[tuple[str, str], set[str]] = {}
+    for r in fresh_store().execute("SELECT product_id, options FROM variants"):
+        for name, value in json.loads(r["options"]).items():
+            options.setdefault((r["product_id"], name), set()).add(value)
+    for real in options.values():
+        for value in real:
+            assert store._the_one(value.upper().replace(" ", "-"), real) == value, (value, real)  # pyright: ignore[reportPrivateUsage]
 
 
 def test_two_exchanges_cannot_spend_the_same_gift_card_money() -> None:

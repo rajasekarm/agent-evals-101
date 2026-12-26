@@ -12,8 +12,8 @@ not to be in the order: tell the customer what the order does contain, and
 take no action.
 
 An exchange is allowed for any other option of the same product. Options are
-whatever that product comes in, for example its size, color, material, band
-or storage. What matters is that the product is the same, not which option
+whatever that product comes in, for example its size, color, material, band,
+brand or storage. What matters is that the product is the same, not which option
 changes. A customer who says "return" but wants another option of that product
 in its place is asking for an exchange, not a return. It is only for delivered
 orders, and only once per order, so plan to pass every item to swap in one
