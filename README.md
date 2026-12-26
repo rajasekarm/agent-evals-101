@@ -251,7 +251,8 @@ in these ways:
 - It sends the reply by calling a tool named `submit`, and makes one tool call at a time.
 - The plan is an input next to the customer's message, not part of the instructions.
 
-`evals/test_confirm.py` checks both versions, for free.
+`evals/test_confirm.py` checks both versions, for free. On the same 120 conversations they
+scored about the same: see step 15 in `IMPROVEMENT.md`.
 
 ## Layout
 

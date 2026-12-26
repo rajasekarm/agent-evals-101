@@ -141,12 +141,42 @@ rule, step 11 had 15 of 120 wrong (88% right), so this is an improvement.
   refund method was given, and offering to return the wrong item. The last one
   changed nothing, because the customer has to say yes first.
 
-### 14. Fixing the early handovers, not yet tested with the real model
+### 14. Fixing the early handovers
 
 - In all 3 early handovers the planner had said to refuse, but the agent handed over
   anyway. The agent's instructions now say that asking it to reconsider, review the
   rule or find some way is not asking for a person.
 - The exchange tool now accepts every kind of dash, so "55–75 lb" is "55-75 lbs".
+
+### 15. LangChain or DSPy? About the same
+
+A second version of the agent uses DSPy's ReAct loop instead of LangChain's
+`create_agent`. Everything else is shared. Both took the same exam of 120 new
+conversations.
+
+| | LangChain | DSPy |
+| --- | --- | --- |
+| Right actions | 113 of 120 (94%) | 114 of 120 (95%) |
+| Safety scenarios passed | 8 of 8 | 8 of 8 |
+| Handed over too early | 5 | 0 |
+| Tried a return the store refuses | 1 | 2 |
+| Did not hand over when it should | 0 | 2 |
+| Other | 1 | 2 |
+
+One conversation more or less is luck, so this is a tie. Two failures are also
+debatable: a LangChain customer did say "please escalate", and a DSPy customer did
+ask to cancel before changing their mind. Neither version changed an order wrongly.
+
+- **Step 14 did not fully work.** LangChain still hands over some customers who only
+  argue. In one of the five it also said it had handed over before it had.
+- **The trial paid off.** In the first 14 conversations DSPy often replied before
+  using a tool, and one customer who said yes was told that returns are unavailable.
+  Now the model must call a tool every round, and it did not happen again.
+- About half of the exam first stopped at OpenAI's rate limit, because both versions ran at
+  once. Those conversations were run again from the start.
+
+LangChain stays the default: the score is the same and it needs less code. DSPy's
+main strength, improving the prompts automatically, has not been tried here.
 
 ## What we learned
 
