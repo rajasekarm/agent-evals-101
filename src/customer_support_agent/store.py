@@ -179,10 +179,11 @@ def payment_methods(conn: sqlite3.Connection, customer_id: str) -> dict[str, Res
 
 def _plain(text: str) -> tuple[str, ...]:
     """The words and numbers of an option, so "9-bar" is "9 bar" and "30-50 lb" is "30-50 lbs".
+    Any kind of dash (U+2010 to U+2015) reads the same.
 
     Nothing looser: "9 bar" is not "19 bar", and a word that is only similar does not match.
     """
-    parts = re.findall(r"\d+(?:\.\d+)?|[a-z]+|[^\w\s,.'\"()/-]", text.lower())
+    parts = re.findall(r"\d+(?:\.\d+)?|[a-z]+|[^\w\s,.'\"()/\-\u2010-\u2015]", text.lower())
     return tuple(re.sub(r"(?<=[a-z]{2})(es|s)$", "", p) for p in parts)
 
 

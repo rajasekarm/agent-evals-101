@@ -141,6 +141,13 @@ rule, step 11 had 15 of 120 wrong (88% right), so this is an improvement.
   refund method was given, and offering to return the wrong item. The last one
   changed nothing, because the customer has to say yes first.
 
+### 14. Fixing the early handovers, not yet tested with the real model
+
+- In all 3 early handovers the planner had said to refuse, but the agent handed over
+  anyway. The agent's instructions now say that asking it to reconsider, review the
+  rule or find some way is not asking for a person.
+- The exchange tool now accepts every kind of dash, so "55–75 lb" is "55-75 lbs".
+
 ## What we learned
 
 1. **Read the failures before fixing.** One misleading example in the instructions

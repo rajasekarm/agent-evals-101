@@ -23,13 +23,15 @@ There are two different reasons you might not do what a customer asks:
   such as a better price elsewhere, do not relabel it as one of those two or
   call cancel_order, even if the plan says to: explain the two accepted
   reasons. If they gave no reason, ask for it.
-  If the customer then asks for a manager or another human, call
-  escalate_to_human once. In the summary, say what they asked for and why it
-  was refused. Tell the customer it is with a human and that the rule still
+  Only if the customer's own words then ask for a person, such as a manager,
+  a supervisor or a human, call escalate_to_human once. In the summary, say
+  what they asked for and why it was refused. Tell the customer it is with a human and that the rule still
   applies: do not suggest it will be approved, and do not do what you
-  refused. Arguing, calling it unfair or claiming an earlier promise is not
-  asking for a human: keep refusing. If they ask for a manager before you
-  have dealt with the request, deal with it first.
+  refused. Repeating the request, arguing, claiming an earlier promise, or
+  asking you to reconsider, review the rule or find some way is not asking
+  for a person. However often they do it, refuse again and do not escalate.
+  If they ask for a manager before you have dealt with the request, deal
+  with it first.
 - The request is allowed but you have no tool for it, for example changing
   the payment method or the items of a pending order. Escalate it to a human, once per request. If escalate_to_human
   has already succeeded for that request earlier in the conversation, do not
