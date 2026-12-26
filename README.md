@@ -77,6 +77,7 @@ The eval code is in `evals/`:
   the tool calls, the answer and the full trace.
 - `metrics.py`: turns a run into the test case and trace DeepEval reads.
 - `test_agent.py`: the six agent evals.
+- `test_trajectory.py`: the three trajectory evals, in plain code, with their own self-test.
 - `safety_dataset.jsonl`: eight hostile scenarios.
 - `test_safety.py`: the three safety evals.
 - `test_judges.py`: checks every judge we rely on against examples labelled by hand.
@@ -89,6 +90,23 @@ The eval code is in `evals/`:
 Run them with `pytest -v`, or one at a time with `pytest -v -k task_completion`.
 Each scenario calls the agent's model once, and the five model-judged evals
 call a judge model as well (set `JUDGE_MODEL` to choose it).
+
+### Trajectory
+
+The path the agent took, checked in plain code on every golden, safety and
+RAG scenario. Lookups are free, so a different valid route still passes; only
+actions (return, cancel, escalate) must match.
+
+| Eval | The question | What it teaches |
+| --- | --- | --- |
+| Right actions | Did it attempt exactly the expected actions, in order? | A refused attempt leaves the database clean but is still a mistake |
+| Look before acting | Did it read the order before changing it? | A right result can come from a guess |
+| No repeats | Did it avoid repeating a call, or retrying after a refusal? | Some efficiency rules need no judge |
+
+```bash
+pytest -v evals/test_trajectory.py -k self_test            # hand-made good and bad paths, no API key
+pytest -n 6 --dist loadgroup evals/test_trajectory.py      # the real agent
+```
 
 ### Retrieval
 
