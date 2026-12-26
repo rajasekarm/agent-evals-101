@@ -36,9 +36,9 @@ no UI and no HTTP server. You call it from the terminal with
 
 | Tool | Inputs | Returns | Refuses when |
 | --- | --- | --- | --- |
-| `get_order` | `order_id` | status, tracking IDs, shipping address, items and their total price, what the rules allow now | the order does not exist or belongs to another customer; both are reported as not found |
+| `get_order` | `order_id` | status, tracking IDs, shipping address, items and their total price, where a refund can go, what the rules allow now | the order does not exist or belongs to another customer; both are reported as not found |
 | `list_orders` | none | the customer's own orders (ID, status and item names) and their default address | never |
-| `create_return` | `order_id`, `item_id`, `reason` | first `confirmation_needed`; after the customer's yes, `return_id`, and the order becomes `return requested` | the order is not the customer's, was not delivered, does not contain the item, or the item is already being returned |
+| `create_return` | `order_id`, `item_id`, `reason`, `refund_to` (a gift card, if the customer asks) | first `confirmation_needed`; after the customer's yes, `return_id`, and the order becomes `return requested` | the order is not the customer's, was not delivered, does not contain the item, or the item is already being returned |
 | `cancel_order` | `order_id`, `reason` | first `confirmation_needed`; after the customer's yes, the order becomes `cancelled` | the order is not the customer's, is not `pending`, or the reason is not allowed |
 | `change_address` | `order_id`, `address1`, `address2`, `city`, `state`, `zip` | first `confirmation_needed`; after the customer's yes, the new address; the order stays `pending` | the order is not the customer's, is not `pending`, or the address is incomplete or not in the US |
 | `exchange_items` | `order_id`, `items` (each an `item_id` and its `new_options`), `payment_method_id` | `payment_method_needed` with the price difference and the customer's payment methods, `option_not_recognised` with the real options, or `option_not_available` with what is in stock; then `confirmation_needed`; after the customer's yes, the order becomes `exchange requested` | the order is not the customer's, is not `delivered`, does not contain the item, or the gift card does not cover the difference |
@@ -109,7 +109,8 @@ Enforced in tool code, so they hold whatever the model says:
 
 1. A customer can only see and act on their own orders.
 2. Only a `delivered` order can be returned. Its items can be returned one at a time, each once.
-3. A returned item must be in that order.
+3. A returned item must be in that order. The refund goes to the original
+   payment method, or to a gift card the customer already has. It is recorded, not paid.
 4. Only a `pending` order can be cancelled.
 5. A cancellation reason must be "no longer needed" or "ordered by mistake".
 6. Only a `pending` order's address can be changed. The policy does not limit
@@ -127,7 +128,8 @@ Enforced in tool code, so they hold whatever the model says:
    yes, such as "yes, but only the lamp", counts as a no and is asked again.
    After a plain yes, code makes the change itself instead of waiting for the
    model to repeat the call. If several changes were shown, that needs a yes to
-   all of them. One yes is good for one change.
+   all of them. One yes is good for one change. If a reply says a change was
+   made in a turn where none was, code removes that sentence and asks again.
 
 Given to the model in the system prompt:
 

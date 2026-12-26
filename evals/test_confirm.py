@@ -146,6 +146,45 @@ def test_a_yes_is_carried_out_even_if_the_model_forgets(yes: str, returned: int)
     assert status(conn, PENDING) == "cancelled", "with one change waiting, any plain yes is enough"
 
 
+def test_a_reply_cannot_say_it_is_done_when_it_is_not() -> None:
+    """The customer objects, the question is not shown again, and the model takes the next yes as done."""
+    conn = fresh_store()
+    start = [("Cancel it", [CANCEL, "ok"]), ("Is that the whole order?", ["Yes, all of it."])]
+    reply = talk(conn, PENDING_OWNER, [*start, ("Yes", ["Order #W1 has been cancelled. Is there anything else?"])])
+    assert status(conn, PENDING) == "pending"
+    assert "has been cancelled" not in reply and "anything else?" in reply and "Cancel the whole order" in reply
+    # That question counts: the next yes is carried out, although its call is from an earlier turn.
+    reply = talk(conn, PENDING_OWNER, [
+        *start, ("Yes", ["It has been cancelled."]), ("Yes", ["Order " + PENDING + " has been cancelled."])])
+    assert status(conn, PENDING) == "cancelled" and "has been cancelled" in reply
+    # A yes to a question in the model's own words, with nothing to show again.
+    reply = talk(conn, OWNER, [("Return the bed", ["Shall I return it?"]), ("Yes", ["Your return was submitted."])])
+    assert "submitted" not in reply and "Nothing has been changed yet" in reply
+    honest = "It hasn’t been cancelled. Once cancelled, it is refunded."
+    assert talk(conn, OWNER, [("Hi", ["Shall I?"]), ("Yes", [honest])]) == honest
+
+
+def test_a_refund_goes_only_where_the_policy_allows() -> None:
+    conn = fresh_store()
+    conn.execute("INSERT INTO payment_methods VALUES ('gift_card_own', ?, 'gift_card', NULL, NULL, 20)", (OWNER,))
+    conn.execute("INSERT INTO payment_methods VALUES ('paypal_own', ?, 'paypal', NULL, NULL, NULL)", (OWNER,))
+    paid = conn.execute("SELECT payment_method_id FROM orders WHERE order_id = ?", (DELIVERED,)).fetchone()[0]
+    listed = store.get_order(conn, OWNER, DELIVERED)["refund_can_go_to"]
+    assert listed[0]["payment_method_id"] == paid and listed[0]["original"]
+    assert "gift_card_own" in {r["payment_method_id"] for r in listed}
+    assert "paypal_own" not in {r["payment_method_id"] for r in listed}
+    others = conn.execute("SELECT payment_method_id FROM payment_methods WHERE user_id != ? AND source = 'gift_card'", (OWNER,)).fetchone()[0]
+    for wrong in ("paypal_own", others):
+        assert store.create_return(conn, OWNER, DELIVERED, PET_BED, "x", refund_to=wrong)["error"] == "refund_not_allowed_there"
+    on_card = ("create_return", {**a_return()[1], "refund_to": "gift_card_own"})
+    reply = talk(conn, OWNER, [("Return the bed, refund to my gift card", [on_card, "ok"])])
+    assert "The refund goes to the gift card." in reply
+    talk(conn, OWNER, [("Return the bed, refund to my gift card", [on_card, "ok"]), ("Yes", ["Done."])])
+    assert [r["refund_to"] for r in conn.execute("SELECT refund_to FROM returns")] == ["gift_card_own"]
+    assert "original payment method" in store.create_return(
+        conn, OWNER, DELIVERED, next(i["item_id"] for i in store.get_order(conn, OWNER, DELIVERED)["items"] if i["item_id"] != PET_BED), "x")["confirmation_needed"]
+
+
 def test_one_yes_is_good_for_one_change() -> None:
     """Two of the same item look the same in the question, so the second needs its own yes."""
     conn = fresh_store()

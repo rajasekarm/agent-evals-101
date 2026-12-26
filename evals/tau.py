@@ -180,7 +180,7 @@ def replay(task: dict[str, Any], conn: sqlite3.Connection, customer: str) -> Non
             ok(store.cancel_order(conn, customer, order, a["reason"], yes))
         elif name == "return_delivered_order_items":
             for item in a["item_ids"]:
-                ok(store.create_return(conn, customer, order, item, "tau", yes))
+                ok(store.create_return(conn, customer, order, item, "tau", confirmed=yes))
         elif name == "exchange_delivered_order_items":
             swaps = [{"item_id": old, "new_options": json.loads(
                 conn.execute("SELECT options FROM variants WHERE item_id = ?", (new,)).fetchone()[0])}

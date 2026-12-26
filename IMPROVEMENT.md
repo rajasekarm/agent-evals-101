@@ -269,3 +269,20 @@ New problems:
 - **It could not say where a refund goes (48, 84, 92),** so the customer did not confirm. The policy
   says: the original payment method, or an existing gift card.
 - **It did not offer a human for an item change on a pending order (20, 21, 85).**
+
+### 19. What step 18 made worse, not yet tested with the real model
+
+- **A false "done":** code now tells the model when nothing was changed, and removes a sentence
+  that says a change was made when none was. It then shows the open question again. Replayed on
+  the saved conversations: 912 turns in which nothing was changed, 2 replies corrected, and those
+  are the 2 false ones (8 and 99). It is a list of English phrases, so an unusual wording can still
+  get through, and it does not look at a turn in which another change was made.
+- **The instruction behind it** no longer says a change "is made for you". It says a change is
+  done only when a tool result says so.
+- **Refunds:** an order lookup shows where a refund can go, and a return records it: the original
+  payment method, or a gift card the customer already has. Code refuses anything else.
+- **Handover:** a customer who asks to "exchange" an item of a pending order means a change of its
+  options. The order lookup and the instructions now say to hand that over at once.
+
+29 of the 73 cases changed result between the two runs, so a single run cannot tell a small gain
+from luck. Three runs per case would show more.

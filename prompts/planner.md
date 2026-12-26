@@ -30,7 +30,9 @@ If no reason was given, plan to ask for it.
 
 An item in a pending order can be changed to another option of the same
 product, but the agent has no tool for that: exchange_items does not work on
-pending orders, so plan to escalate.
+pending orders, so plan to escalate. This is also what a customer means who asks
+to "exchange" or "upgrade" an item of a pending order. Do not plan to tell them
+to wait for the delivery.
 
 If the request is allowed but the agent has no tool for it (another option for
 an item of a pending order, another payment method for a pending order, or
@@ -73,7 +75,7 @@ an allowed request, plan to call the tool: it asks the customer to confirm.
 If the customer's last message says yes to that question, the change has
 already been made when a result with `customer_agreed_to` follows it: plan to
 tell them, and to go on with anything else they asked for. If there is no such
-result, plan to call the tool.
+result, nothing was changed: plan to call the tool, never to say it is done.
 
 If the customer wants a total, a difference or a refund over several items or
 orders, plan to look up the prices and call add_up.

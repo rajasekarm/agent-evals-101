@@ -13,6 +13,8 @@ not enough. The rule, enforced here and in store.py whatever the model does:
    model does not repeat the call. The model may still make it when code cannot tell
    which of several changes the customer meant.
 
+5. A reply that says a change was made when none was is corrected (`take_back`).
+
 A refused customer is handed to a human only if they asked for a person. Arguing is not
 asking. `asked_for_a_person` decides that, not the model.
 """
@@ -23,6 +25,7 @@ from typing import Any
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 
+NOT_MADE = "Nothing has been changed yet. Please tell me again exactly what you want me to change."
 HOW_TO_CONFIRM = 'Nothing has been changed yet. Reply "yes" to go ahead, or tell me what is wrong.'
 
 _YES = re.compile(
@@ -52,6 +55,23 @@ _NO_PERSON = re.compile(  # "I don't want a manager", "no need to escalate", "do
 _YES_TO_ALL = re.compile(
     r"(\W*\b(yes|yep|yeah|yup|sure|ok|okay|i|confirm(ed)?|correct|proceed|go|ahead|please|do|it|that|all|both|of|them|"
     r"these|those|thanks|thank|you|with|the|changes?|everything)\b)+\W*", re.I)
+
+# Told to the model when no change was made before its turn. Code knows this; the model used to assume.
+NOTHING_YET = (
+    "Checked by code: nothing has been changed since the customer's last message. A change is done only when a "
+    "tool result says so. If that message agrees to a change, call the tool for it now. If a change they still want is "
+    "waiting for their yes, call its tool again, so that they see the question again.")
+
+# A reply saying a change was made. One sentence at a time, so the rest of the reply can stay.
+# ponytail: a list of English phrases, so an unusual wording gets through. Check with a model if that happens.
+_DONE = re.compile(
+    r"\b(is|are)( (now|also|both|all))* (confirmed|completed?)\b|"
+    r"\b(was|were|has been|have been|has now been|i've|i have)( (now|also|both|all|already|successfully))*"
+    r" (exchanged|cancell?ed|updated|changed|refunded|charged|submitted|opened|started|initiated|completed?|confirmed|"
+    r"processed|returned)\b|^\W*(completed|done)\b|\bcompleted successfully\b", re.I)
+_NOT_DONE = re.compile(  # a condition, a rule, a denial, a question, or something handed to a person
+    r"\?|\b(not|no|nothing|none|never|neither|cannot|\w+n't|once|until|unless|if|when|after|before|only|will|would|can|could|"
+    r"must|need\w*|await\w*|pending|human|person|agent)\b", re.I)
 
 AGREED = "customer_agreed_to"  # added to the result of a change: the summary the customer said yes to
 
@@ -115,21 +135,47 @@ def already_done(messages: list[BaseMessage], tool: str, args: dict[str, Any]) -
                for m in messages[last:] if isinstance(m, AIMessage) for c in m.tool_calls)
 
 
+def _questions(messages: list[BaseMessage]) -> dict[str, tuple[str, dict[str, Any]]]:
+    """Every summary a tool has returned so far, and the call it came from."""
+    results = {m.tool_call_id: m for m in messages if isinstance(m, ToolMessage)}
+    return {summary: (call["name"], call["args"]) for m in messages if isinstance(m, AIMessage) for call in m.tool_calls
+            if (result := results.get(call["id"] or "")) and (summary := needs_confirmation(result))}
+
+
 def agreed_calls(messages: list[BaseMessage]) -> list[tuple[str, dict[str, Any]]]:
     """The calls the customer's last message says yes to: (tool, arguments), in order."""
-    people = [i for i, m in enumerate(messages) if isinstance(m, HumanMessage)]
-    if len(people) < 2:
+    if len(messages) < 2:
         return []
-    turn = messages[people[-2]:people[-1]]  # the question was asked in this turn
-    results = {m.tool_call_id: m for m in turn if isinstance(m, ToolMessage)}
-    waiting: dict[str, tuple[str, dict[str, Any]]] = {}  # summary -> call. The customer saw each summary once.
-    for m in turn:
-        for call in m.tool_calls if isinstance(m, AIMessage) else []:
-            if (result := results.get(call["id"] or "")) and (summary := needs_confirmation(result)):
-                waiting[summary] = call["name"], call["args"]
+    waiting = {s: call for s, call in _questions(messages).items() if s in messages[-2].text}  # the last reply showed it
     if len(waiting) > 1 and not _YES_TO_ALL.fullmatch(messages[-1].text):
         return []
     return [call for summary, call in waiting.items() if confirmed(messages, summary)]
+
+
+def take_back(messages: list[BaseMessage]) -> list[BaseMessage]:
+    """Remove "it is done" from a reply when nothing was done, and ask the open question again.
+
+    Only looks at a turn where the customer agreed to something, or where a question was
+    still open, and only if no tool changed anything or handed anything over in that turn.
+    """
+    last = max(i for i, m in enumerate(messages) if isinstance(m, HumanMessage))
+    if any({AGREED, "already_done", "escalation_id"} & _result(m).keys() for m in messages[last:] if isinstance(m, ToolMessage)):
+        return messages
+    done = {_result(m).get(AGREED) for m in messages if isinstance(m, ToolMessage)}
+    replies = [m.text for m in messages[:last] if isinstance(m, AIMessage) and HOW_TO_CONFIRM in m.text]
+    still_open = [s for s in _questions(messages[:last]) if replies and s in replies[-1] and s not in done]
+    if not still_open and not said_yes(messages[last].text, exchange=True):
+        return messages
+    changed = {o for s in done if s for o in re.findall(r"#W\d+", s)}  # orders that really were changed earlier
+    reply = messages[-1]
+    parts = re.split(r"((?<=[.!;])\s+|\n+)", reply.text)
+    kept = [p for p in parts if not _DONE.search(p) or _NOT_DONE.search(p.replace("’", "'"))
+            or changed & set(re.findall(r"#W\d+", p))]
+    if len(kept) == len(parts):
+        return messages
+    question = ["Please confirm:", *(f"- {s}" for s in still_open), ""] if still_open else []
+    text = "\n".join(["".join(kept).strip(), "", *question, HOW_TO_CONFIRM if still_open else NOT_MADE]).strip()
+    return [*messages[:-1], reply.model_copy(update={"content": text})]
 
 
 def ask(messages: list[BaseMessage], new_from: int) -> list[BaseMessage]:

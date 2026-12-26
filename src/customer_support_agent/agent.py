@@ -129,7 +129,7 @@ def make_tools(
         return call(store.list_orders)
 
     @tool
-    def create_return(order_id: str, item_id: str, reason: str, runtime: ToolRuntime) -> str:
+    def create_return(order_id: str, item_id: str, reason: str, runtime: ToolRuntime, refund_to: str = "") -> str:
         """Open a return for one item in one of the customer's delivered orders.
 
         Only call this when get_order shows the status is 'delivered', or 'return
@@ -139,6 +139,10 @@ def make_tools(
 
         item_id is the item's id from get_order, not its product_id.
 
+        The refund goes to the original payment method. If the customer wants it
+        on a gift card they have, refund_to is that card's payment_method_id from
+        refund_can_go_to in get_order. Nothing else is allowed.
+
         The first call changes nothing: it returns confirmation_needed, and the
         customer is shown exactly what will happen and asked to say yes. After
         their yes, call it again with the same order_id and item_id.
@@ -147,7 +151,8 @@ def make_tools(
             return json.dumps({"error": "customer_named_another_item", "detail": (
                 f"The customer asked for {other}, which is not in this order. Do not offer another item in its "
                 "place: say what the order does contain.")})
-        return change(store.create_return, runtime, order_id=order_id, item_id=item_id, reason=reason)
+        return change(store.create_return, runtime, order_id=order_id, item_id=item_id, reason=reason,
+                      refund_to=refund_to)
 
     @tool
     def escalate_to_human(
@@ -334,14 +339,17 @@ def build_workflow(model: BaseChatModel, tools: list[BaseTool]):
         return {"plan": str(reply.content)}
 
     def support_agent(state: SupportState) -> dict[str, Any]:
+        plan = state["plan"]
+        if isinstance(state["messages"][-1], HumanMessage):  # carry_out did nothing
+            plan += f"\n\n{confirm.NOTHING_YET}"
         if framework() == "dspy":
             from . import dspy_agent  # only loaded when used: DSPy is slow to import
 
-            messages = dspy_agent.answer(model, tools, PROMPT.read_text(), state["plan"], state["messages"])
+            messages = dspy_agent.answer(model, tools, PROMPT.read_text(), plan, state["messages"])
         else:
-            messages = build_agent(model, tools, state["plan"]).invoke({"messages": state["messages"]})["messages"]
+            messages = build_agent(model, tools, plan).invoke({"messages": state["messages"]})["messages"]
         # Code adds the question, so the customer always sees exactly what they are agreeing to.
-        return {"messages": confirm.ask(messages, new_from=len(state["messages"]))}
+        return {"messages": confirm.ask(confirm.take_back(messages), new_from=len(state["messages"]))}
 
     workflow = StateGraph(SupportState)
     workflow.add_node("carry_out", carry_out)  # pyright: ignore[reportUnknownMemberType]
