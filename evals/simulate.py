@@ -2,6 +2,7 @@
 
     python evals/simulate.py --count 24          # results in data/conversations/
     python evals/simulate.py --self-test         # no API key, no cost
+    AGENT_FRAMEWORK=dspy python evals/simulate.py --count 24   # the DSPy version of the agent
 
 Each conversation is one situation x one behaviour, on a real order from the store:
 
@@ -41,7 +42,7 @@ from langchain_openai import ChatOpenAI  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
 
 from customer_support_agent import knowledge, store  # noqa: E402
-from customer_support_agent.agent import build_workflow, default_model, make_tools  # noqa: E402
+from customer_support_agent.agent import build_workflow, default_model, framework, make_tools  # noqa: E402
 from customer_support_agent.tracing import traced  # noqa: E402
 from harness import fresh_store  # noqa: E402
 from langfuse_log import score  # noqa: E402
@@ -310,7 +311,7 @@ def converse(case: Case, customer: Callable[[Case, list[BaseMessage]], str] = ne
 def run_case(case: Case, judged: bool = True, record: bool = True) -> Result:
     """`record=False` keeps the conversation out of Langfuse, for the ones nobody should read."""
     result = Result(case, "")
-    tags = ["simulated", case.situation, case.behaviour]
+    tags = ["simulated", framework(), case.situation, case.behaviour]
     with get_usage_metadata_callback() as usage, (
         traced("simulated-conversation", asdict(case), case.customer, tags) if record else nullcontext()
     ) as span:
@@ -408,7 +409,7 @@ def main() -> None:
     if args.self_test:
         return self_test()
     cases = make_cases(args.count, args.seed, fresh_store())
-    out = ROOT / "data" / "conversations" / f"{datetime.now():%Y-%m-%d-%H%M%S}-seed{args.seed}"
+    out = ROOT / "data" / "conversations" / f"{datetime.now():%Y-%m-%d-%H%M%S}-seed{args.seed}-{framework()}"
     out.parent.mkdir(exist_ok=True)
     results: list[Result] = []
     # Saved as they finish, so a crash cannot lose conversations already paid for.

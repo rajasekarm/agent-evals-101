@@ -232,6 +232,27 @@ python scripts/ask.py --customer <user_id> "Where's my order <order_id>?"
 python scripts/ask.py --steps --customer <user_id> "..."   # also show tool calls
 ```
 
+### The DSPy version
+
+There are two versions of the agent's loop: LangChain's `create_agent` (the default)
+and DSPy's `ReAct`. Set `AGENT_FRAMEWORK=dspy` in front of any command to use the second:
+
+```bash
+AGENT_FRAMEWORK=dspy python scripts/ask.py --steps --customer <user_id> "..."
+AGENT_FRAMEWORK=dspy python evals/simulate.py --count 24
+```
+
+The planner, instructions, tools, model and the check for the customer's yes are the
+same code in both, so a difference in score comes from the loop. The loops do differ
+in these ways:
+
+- DSPy writes the prompt around our instructions, with its own fields and a turn counter.
+- It asks the model for a short thought before each step. Customers never see it.
+- It sends the reply by calling a tool named `submit`, and makes one tool call at a time.
+- The plan is an input next to the customer's message, not part of the instructions.
+
+`evals/test_confirm.py` checks both versions, for free.
+
 ## Layout
 
 ```
@@ -247,6 +268,7 @@ src/customer_support_agent/db.py      SQLite connection, schema, and loading the
 src/customer_support_agent/store.py   tool logic as plain functions (no LLM), with the rules
 src/customer_support_agent/confirm.py the customer's yes, checked in code before any change to an order
 src/customer_support_agent/agent.py   the LangChain agent and the LangGraph workflow that runs it
+src/customer_support_agent/dspy_agent.py  the same agent with DSPy's ReAct loop
 src/customer_support_agent/tracing.py   sends runs to Langfuse when its keys are set
 src/customer_support_agent/knowledge.py  the knowledge base: documents, embeddings, search
 evals/                     all eval code: the golden dataset, harness, metrics and checks
