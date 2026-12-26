@@ -441,7 +441,7 @@ def self_test() -> None:
     assert best["system.md"] == "Be kind.\n" and "0 with the old prompts and 5 with the new" in text, "an edit that breaks another group is dropped"
     unlucky = True
     best, text = loop([fix])
-    assert best["planner.md"] == "Refuse other products.\n" and "Testing again" in text, "one unlucky test does not lose a good edit"
+    assert best["planner.md"] == "Refuse other products.\n" and "Testing again" in text and "Dropped" not in text, "one unlucky test does not lose a good edit"
     assert not unlucky
     useless = Edit(file="system.md", old_text="Be kind.", new_text="Be nice.")
     assert loop([useless])[0] == start, "an edit that fixes nothing is dropped, and the loop ends"
