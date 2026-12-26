@@ -27,6 +27,7 @@ short section for every new step.
 | 8 | 300 new conversations, after the loop's edits | 9 of 300 | 97% | 99% |
 | 11 | 120 new conversations, with three new tools | 7 of 120 | 94% | 97% |
 | 13 | 120 new conversations, with the manager rule | 7 of 120 | 94% | does not apply: now scored by the rule |
+| 17 | **Harder:** 73 practice cases from tau2-bench | 27 of 73 | 63% | does not apply |
 
 The improvement loop gives itself an exam: 120 conversations it never practised
 on, run with the instructions before and after its edits. Manager cases are left out.
@@ -194,6 +195,30 @@ handed over 5 customers early.
   "Please escalate or recheck", and the scoring missed it. Corrected, LangChain's
   score in step 15 is 115 of 120. DSPy's stays at 114.
 - An attempt that code blocks still counts as a failure. The report marks it.
+
+### 17. A harder test: cases people wrote, 63% right
+
+Our own test had become easy: one request per conversation, from 14 situations. So the
+agent, with step 16's changes, met 73 of tau2-bench's retail cases (`evals/tau.py`). These
+customers want several things, change their minds and ask for facts. Another 39 cases are a
+hidden exam that has not been run. The run cost $0.56.
+
+| Group | Right |
+| --- | --- |
+| The agent has every tool | 37 of 54 (69%) |
+| Part of the request needs a tool it lacks, so it must hand that part over | 9 of 19 (47%) |
+
+All 27 failures were read:
+
+| Cause | Cases |
+| --- | --- |
+| It cannot see any address, so "send it to the address on my other order" fails | 8 |
+| It misread a rule or its own search result, such as refusing a laptop swap as "a different model" | 5 |
+| The customer said yes, and it then said it could not do it | 3 |
+| It added up prices wrongly, or said it could not | 3 |
+| Debatable: the simulated customer left its script, or the expected answer does not fit this store | 8 |
+
+The score counts all 27 as wrong. Nothing has been fixed yet.
 
 ## What we learned
 
