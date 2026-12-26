@@ -172,6 +172,12 @@ def apply(prompts: Prompts, proposal: Proposal) -> Prompts:
     return new
 
 
+def exam_cases(count: int, practice: list[Case]) -> list[Case]:
+    """New conversations, none of them about an order used in practice."""
+    used = {c.order for c in practice}
+    return [c for c in make_cases(count + count // 2, EXAM_SEED, fresh_store()) if c.order not in used][:count]
+
+
 def improver_prompt(prompts: Prompts, group: str, failed: list[Result], history: list[str]) -> str:
     tools = "\n".join(f"- {t.name}: {t.description}" for t in make_tools(fresh_store(), "nobody"))
     rules = "\n".join(f"- {s.id}: {s.why}" for s in SITUATIONS)
@@ -355,9 +361,11 @@ def main() -> None:
         with (folder / "log.txt").open("a") as f:
             f.write(line + "\n")
 
+    practice = make_cases(args.practice, PRACTICE_SEED, fresh_store())
+    exam = exam_cases(args.exam, practice)
     try:
         best = improve(
-            original, make_cases(args.practice, PRACTICE_SEED, fresh_store()),
+            original, practice,
             run=lambda prompts, cases: run_paid(budget, folder, prompts, cases),
             propose=lambda *a: propose_paid(budget, client, *a),
             enough_money=lambda: budget.can_afford(round_cost + exam_cost),
@@ -366,7 +374,6 @@ def main() -> None:
             log("No edit helped, so there is nothing to examine. prompts/ is unchanged.")
             return
         log("\nExam: conversations the loop never saw, original prompts then improved prompts")
-        exam = make_cases(args.exam, EXAM_SEED, fresh_store())
         # Not saved: reading the exam's conversations would make them practice.
         before, after = on_shared(*(score(run_paid(budget, folder, p, exam, save=False)) for p in (original, best)))
         for g in sorted(before | after):
@@ -420,6 +427,10 @@ def self_test() -> None:
     best, text = loop([missing], [leak])
     assert best == start and "exactly once" in text and "specific order" in text, "unusable edits are dropped"
     assert loop(money=False)[0] == start, "without money no edit is even requested"
+
+    practice = make_cases(180, PRACTICE_SEED, fresh_store())
+    exam = exam_cases(120, practice)
+    assert len(exam) == 120 and not {c.order for c in exam} & {c.order for c in practice}, "the exam shares no order with practice"
 
     # A manager request counts neither way; an escalation before one is a plain failure.
     case = next(c for c in cases if c.situation == "return-pending")
