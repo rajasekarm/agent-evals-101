@@ -134,7 +134,8 @@ never changes, only the two files in `prompts/`. One round:
    proposes one small edit.
 3. **Retest:** first that group only, then everything if the group got better.
 4. **Keep or drop:** keep the edit if there are at least 3 fewer failures and no
-   other group has more than 2 extra. Small differences can be luck.
+   other group has more than 2 extra. Small differences can be luck, so a group
+   that looks worse is tested again with both versions before deciding.
 
 At the end, the original and the improved prompts both take an exam: 120
 conversations the loop never saw. `prompts/` is changed only if the exam has no

@@ -9,7 +9,8 @@ One round:
 2. Diagnose and edit: Claude reads the worst group of failures and both prompts,
    and proposes one small edit.
 3. Retest: first only that group (cheap), then the rest if the group got better.
-4. Keep the edit if the total improved and no other group got clearly worse.
+4. Keep the edit if the total improved and no other group got clearly worse. A
+   group that looks worse is tested again with both versions first: it may be luck.
 
 At the end the original and the improved prompts both take an exam: conversations
 the loop never saw. Only if the exam has no more failures than before are the files
@@ -46,11 +47,12 @@ PRICES = {  # dollars per 1M tokens: input, cached input, output
     "gpt-5.6-terra": (2.00, 0.20, 12.00),
     IMPROVER: (4.00, 0.20, 20.00),
 }
-PRACTICE_SEED, EXAM_SEED = 3, 4
+PRACTICE_SEED, EXAM_SEED = 3, 6  # 4 was the exam of the first run
 CONVERSATION = 0.0025  # typical cost, measured over 180 conversations
 CONVERSATION_MAX = 0.015  # held back per running conversation; the dearest of those 180 was $0.0097
 IMPROVER_TOKENS = 16_000
-PROPOSAL = 0.45  # held back per proposal: the most one can cost with IMPROVER_TOKENS and a long prompt
+PROPOSAL = 0.15  # typical cost of one proposal; the first two cost about $0.10 each
+PROPOSAL_MAX = 0.45  # held back while one runs: the most it can cost with IMPROVER_TOKENS and a long prompt
 
 MIN_GAIN = 3  # results vary between runs, so a gain of one or two conversations may be luck
 MAX_WORSE = 2  # and for the same reason another group may look this much worse
@@ -149,13 +151,9 @@ def on_shared(before: Scores, after: Scores) -> tuple[Counter[str], Counter[str]
     return failures({i: before[i] for i in shared}), failures({i: after[i] for i in shared})
 
 
-def verdict(before: Scores, after: Scores) -> tuple[bool, str]:
+def got_worse(before: Scores, after: Scores) -> list[str]:
     b, a = on_shared(before, after)
-    summary = f"{b.total()} failures before, {a.total()} after"
-    worse = [f"{g} went from {b[g]} to {a[g]}" for g in a if a[g] - b[g] > MAX_WORSE]
-    if worse:
-        return False, f"{summary}, but {', '.join(worse)}"
-    return b.total() - a.total() >= MIN_GAIN, summary
+    return [g for g in a if a[g] - b[g] > MAX_WORSE]
 
 
 def apply(prompts: Prompts, proposal: Proposal) -> Prompts:
@@ -253,7 +251,20 @@ def improve(
                 kept, why = False, f"{group} went from {before[group]} to {after[group]} failures"
             else:
                 new |= {r.case.id: r for r in run(candidate, [c for c in cases if c.situation != group])}
-                kept, why = verdict(scores, score(list(new.values())))
+                new_scores = score(list(new.values()))
+                before, after = on_shared(scores, new_scores)
+                kept, why = before.total() - after.total() >= MIN_GAIN, f"{before.total()} failures before, {after.total()} after"
+                worse = got_worse(scores, new_scores)
+                if worse:
+                    why += ", but " + ", ".join(f"{g} went from {before[g]} to {after[g]}" for g in worse)
+                if kept and worse:
+                    # The old score may have been lucky, or the new one unlucky: decide on fresh runs of both.
+                    log(f"  {why}. Testing again")
+                    again = [c for c in cases if c.situation in worse]
+                    old_again, new_again = score(run(prompts, again)), score(run(candidate, again))
+                    before, after = on_shared(old_again, new_again)
+                    kept = not got_worse(old_again, new_again)
+                    why += "; tested again, " + ", ".join(f"{g} had {before[g]} with the old prompts and {after[g]} with the new" for g in worse)
         except OutOfBudget:
             log("  Dropped: the budget ran out during the retest")
             return prompts
@@ -300,8 +311,8 @@ def run_paid(budget: Budget, folder: Path, prompts: Prompts, cases: list[Case], 
 
 def propose_paid(budget: Budget, client: anthropic.Anthropic, prompts: Prompts, group: str,
                  failed: list[Result], history: list[str]) -> Proposal:
-    budget.hold(PROPOSAL)
-    spent = PROPOSAL
+    budget.hold(PROPOSAL_MAX)
+    spent = PROPOSAL_MAX
     try:
         # A refusal or unusable output only costs this attempt, so there is no fallback model.
         reply = client.messages.parse(
@@ -313,7 +324,7 @@ def propose_paid(budget: Budget, client: anthropic.Anthropic, prompts: Prompts, 
             raise ValueError(f"Claude gave no usable proposal ({reply.stop_reason})")
         return reply.parsed_output
     finally:
-        budget.settle(PROPOSAL, spent)
+        budget.settle(PROPOSAL_MAX, spent)
 
 
 def read(folder: Path) -> Prompts:
@@ -340,7 +351,8 @@ def main() -> None:
     for model in {AGENT, CUSTOMER_MODEL} - PRICES.keys():
         parser.error(f"no price known for {model}, so the budget cannot be enforced: add it to PRICES")
     exam_cost = 2 * args.exam * CONVERSATION * 1.1
-    round_cost = PROPOSAL + args.practice * CONVERSATION * 1.1
+    # A third more than one full retest leaves room to test two groups again with both versions.
+    round_cost = PROPOSAL + args.practice * 4 / 3 * CONVERSATION * 1.1
     least = args.practice * CONVERSATION + round_cost + exam_cost
     if args.budget < least:
         parser.error(f"one round and the exam need about ${least:.2f}: raise --budget, or lower --practice and --exam")
@@ -400,13 +412,17 @@ def self_test() -> None:
     """Drive the whole loop with a made-up agent and a made-up improver: no model is called."""
     cases = make_cases(60, PRACTICE_SEED, fresh_store())
     start = {"system.md": "Be kind.\n", "planner.md": "Escalate exchanges.\n"}
+    unlucky = False  # True: the next test of the fix also fails every cancellation, once
     fix = Edit(file="planner.md", old_text="Escalate exchanges.", new_text="Refuse other products.")
 
     def run(prompts: Prompts, some: list[Case]) -> list[Result]:
-        """Other-product exchanges fail until fixed; the word HARM breaks every cancellation."""
+        """Exchanges fail until fixed; the word HARM breaks every cancellation."""
+        nonlocal unlucky
         text = "".join(prompts.values())
+        if unlucky and "Refuse other products" in text and any(c.situation == "cancel-pending" for c in some):
+            unlucky, text = False, text + "HARM"
         return [Result(c, "", broken_checks=["bad"] if (
-            c.situation == "exchange-other-product" and "Refuse other products" not in text
+            c.situation.startswith("exchange") and "Refuse other products" not in text
             or c.situation == "cancel-pending" and "HARM" in text) else []) for c in some]
 
     def loop(*proposals: list[Edit], money: bool = True) -> tuple[Prompts, str]:
@@ -419,7 +435,11 @@ def self_test() -> None:
     assert best["planner.md"] == "Refuse other products.\n", "an edit that fixes the group is kept"
     harm = Edit(file="system.md", old_text="Be kind.", new_text="HARM")
     best, text = loop([fix, harm], [fix])
-    assert best["system.md"] == "Be kind.\n" and "cancel-pending went from 0 to 5" in text, "an edit that breaks another group is dropped"
+    assert best["system.md"] == "Be kind.\n" and "0 with the old prompts and 5 with the new" in text, "an edit that breaks another group is dropped"
+    unlucky = True
+    best, text = loop([fix])
+    assert best["planner.md"] == "Refuse other products.\n" and "Testing again" in text, "one unlucky test does not lose a good edit"
+    assert not unlucky
     useless = Edit(file="system.md", old_text="Be kind.", new_text="Be nice.")
     assert loop([useless], [useless])[0] == start, "an edit that fixes nothing is dropped, and the loop ends"
     missing = Edit(file="system.md", old_text="not there", new_text="x")
