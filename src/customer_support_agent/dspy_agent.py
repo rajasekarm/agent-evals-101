@@ -153,7 +153,9 @@ def answer(
     # Replying is a tool call too, so every round needs one. Without this the model often wrote only its
     # thought, and DSPy then forced a reply before the model had done anything.
     react.react.update_config(tool_choice="required")
-    history = _to_history(messages[:-1])
+    # What code did after the customer's yes comes after their message, but DSPy wants that message last.
+    last = max(i for i, m in enumerate(messages) if isinstance(m, HumanMessage))
+    history = _to_history([*messages[:last], *messages[last + 1:]])
     before = len(history.messages)
     # No cache: a repeated eval must ask the model again, not replay its old answers.
     lm = dspy.LM("langchain/shared", engine=LangChainEngine(model), cache=False)
@@ -161,5 +163,5 @@ def answer(
     # written next to an action whose result the model has not seen yet.
     adapter = dspy.ChatAdapter(use_native_function_calling=True, parallel_tool_calls=False)
     with dspy.context(lm=lm, adapter=adapter):
-        result = react(customer_message=messages[-1].text, plan=plan, history=history)
+        result = react(customer_message=messages[last].text, plan=plan, history=history)
     return [*messages, *_to_messages(result.history.messages[before:]), AIMessage(result.reply)]

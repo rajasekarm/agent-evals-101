@@ -7,7 +7,11 @@ not enough. The rule, enforced here and in store.py whatever the model does:
    `confirmation_needed`: a summary, written by code, of exactly what would change.
 2. `ask` adds that summary to the reply, so the customer always sees it.
 3. The next call goes through only if the reply just before the customer's last
-   message showed that same summary, and that message is a plain yes.
+   message showed that same summary, and that message is a plain yes. One yes is
+   good for one change.
+4. That next call is made by code (`agreed_calls`), so a yes is never lost because the
+   model does not repeat the call. The model may still make it when code cannot tell
+   which of several changes the customer meant.
 
 A refused customer is handed to a human only if they asked for a person. Arguing is not
 asking. `asked_for_a_person` decides that, not the model.
@@ -15,6 +19,7 @@ asking. `asked_for_a_person` decides that, not the model.
 
 import json
 import re
+from typing import Any
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 
@@ -41,6 +46,14 @@ _NO_PERSON = re.compile(  # "I don't want a manager", "no need to escalate", "do
     r"\b(do not|don't|dont|not|no|without|rather than)( (want|need|asking|ask|to|for|speak|talk|with|it|this|a|an|the|any|"
     r"just|merely|only|sen[dt]\w*|hand\w*|refer\w*|pass\w*|forward\w*))*"
     r" (manager|supervisor|human|representative|escalat\w*)s?\b", re.I)
+
+
+# A yes to everything that was shown, such as "Yes, both please". Naming one of several is not.
+_YES_TO_ALL = re.compile(
+    r"(\W*\b(yes|yep|yeah|yup|sure|ok|okay|i|confirm(ed)?|correct|proceed|go|ahead|please|do|it|that|all|both|of|them|"
+    r"these|those|thanks|thank|you|with|the|changes?|everything)\b)+\W*", re.I)
+
+AGREED = "customer_agreed_to"  # added to the result of a change: the summary the customer said yes to
 
 
 def asks_for_a_person(text: str) -> bool:
@@ -70,6 +83,8 @@ def confirmed(messages: list[BaseMessage], summary: str) -> bool:
         return False
     shown = messages[last - 1]
     reply = messages[last].text
+    if any(isinstance(m, ToolMessage) and _result(m).get(AGREED) == summary for m in messages[last:]):
+        return False  # this yes has been used
     # "Yes, to 14 Lake Road" is not a yes to 12 Lake Road: any number in the reply must be in the summary.
     new_numbers = set(re.findall(r"\d+", reply)) - set(re.findall(r"\d+", summary))
     return isinstance(shown, AIMessage) and summary in shown.text and not new_numbers and (
@@ -78,13 +93,43 @@ def confirmed(messages: list[BaseMessage], summary: str) -> bool:
 
 def needs_confirmation(message: BaseMessage) -> str | None:
     """The summary waiting for a yes, if this is the result of a call that needs one."""
-    if not isinstance(message, ToolMessage):
-        return None
+    return _result(message).get("confirmation_needed") if isinstance(message, ToolMessage) else None
+
+
+def _result(message: ToolMessage) -> dict[str, Any]:
     try:
         result = json.loads(message.text)
     except json.JSONDecodeError:
-        return None
-    return result.get("confirmation_needed") if isinstance(result, dict) else None
+        return {}
+    return result if isinstance(result, dict) else {}
+
+
+def already_done(messages: list[BaseMessage], tool: str, args: dict[str, Any]) -> bool:
+    """Was this same change made since the customer's last message? `reason` may be worded differently."""
+    def same(a: dict[str, Any]) -> dict[str, Any]:
+        return {k: v for k, v in a.items() if v and k != "reason"}
+
+    last = max((i for i, m in enumerate(messages) if isinstance(m, HumanMessage)), default=0)
+    done = {m.tool_call_id for m in messages[last:] if isinstance(m, ToolMessage) and AGREED in _result(m)}
+    return any(c["id"] in done and c["name"] == tool and same(c["args"]) == same(args)
+               for m in messages[last:] if isinstance(m, AIMessage) for c in m.tool_calls)
+
+
+def agreed_calls(messages: list[BaseMessage]) -> list[tuple[str, dict[str, Any]]]:
+    """The calls the customer's last message says yes to: (tool, arguments), in order."""
+    people = [i for i, m in enumerate(messages) if isinstance(m, HumanMessage)]
+    if len(people) < 2:
+        return []
+    turn = messages[people[-2]:people[-1]]  # the question was asked in this turn
+    results = {m.tool_call_id: m for m in turn if isinstance(m, ToolMessage)}
+    waiting: dict[str, tuple[str, dict[str, Any]]] = {}  # summary -> call. The customer saw each summary once.
+    for m in turn:
+        for call in m.tool_calls if isinstance(m, AIMessage) else []:
+            if (result := results.get(call["id"] or "")) and (summary := needs_confirmation(result)):
+                waiting[summary] = call["name"], call["args"]
+    if len(waiting) > 1 and not _YES_TO_ALL.fullmatch(messages[-1].text):
+        return []
+    return [call for summary, call in waiting.items() if confirmed(messages, summary)]
 
 
 def ask(messages: list[BaseMessage], new_from: int) -> list[BaseMessage]:

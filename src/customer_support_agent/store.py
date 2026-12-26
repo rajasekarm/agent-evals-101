@@ -58,12 +58,14 @@ def get_order(conn: sqlite3.Connection, customer_id: str, order_id: str) -> Resu
         "order_id": order["order_id"],
         "status": order["status"],
         "tracking_ids": json.loads(order["tracking_ids"]),
+        "shipping_address": json.loads(order["address"]),
         "items": [{**dict(i), "options": json.loads(i["options"])} for i in items],
+        "items_total": round(sum(i["price"] for i in items), 2),
     }
 
 
 def list_orders(conn: sqlite3.Connection, customer_id: str) -> Result:
-    """The customer's own orders. The store keeps no order dates, so there is no newest first."""
+    """The customer's own orders and default address. The store keeps no order dates, so there is no newest first."""
     rows = conn.execute(
         "SELECT o.order_id, o.status, i.name FROM orders o JOIN order_items i USING (order_id) "
         "WHERE o.user_id = ? ORDER BY o.order_id, i.rowid",
@@ -73,7 +75,8 @@ def list_orders(conn: sqlite3.Connection, customer_id: str) -> Result:
     for r in rows:
         order = orders.setdefault(r["order_id"], {"order_id": r["order_id"], "status": r["status"], "items": []})
         order["items"].append(r["name"])
-    return {"orders": list(orders.values())}
+    user = conn.execute("SELECT address FROM users WHERE user_id = ?", (customer_id,)).fetchone()
+    return {"orders": list(orders.values()), **({"default_address": json.loads(user["address"])} if user else {})}
 
 
 def _describe(item: Result) -> str:

@@ -218,7 +218,25 @@ All 27 failures were read:
 | It added up prices wrongly, or said it could not | 3 |
 | Debatable: the simulated customer left its script, or the expected answer does not fit this store | 8 |
 
-The score counts all 27 as wrong. Nothing has been fixed yet.
+The score counts all 27 as wrong.
+
+### 18. Addresses, totals and the lost "yes", not yet tested with the real model
+
+Three of the causes in step 17, 14 of the 27 failures, changed for every conversation:
+
+- **Addresses:** an order lookup now shows where the order ships to, and the order list
+  shows the customer's default address. Both only ever show the signed-in customer's own.
+- **Totals:** an order lookup shows the total of its items, and a new tool adds up amounts.
+  The instructions say to use it, but code does not force the model to.
+- **After a yes:** code now makes the change the customer agreed to. Before, the model had to
+  repeat the call, and sometimes said it could not. If the customer may mean only one of
+  several changes, it is still left to the model.
+- **Not fully covered:** when the agent asks "shall I?" in its own words, code has nothing to
+  carry out. Two of the three lost yeses were like that. The instructions now say to call
+  the tool then.
+
+Replaying every saved conversation that has a confirmation: code would have made exactly
+the 353 changes the model made after a yes, plus 4 the model had dropped, and no others.
 
 ## What we learned
 

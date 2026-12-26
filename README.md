@@ -37,7 +37,7 @@ evals run with pytest.
 | --- | --- |
 | Language | Python |
 | Agent | A LangChain agent (`create_agent`) |
-| Orchestration | A LangGraph workflow: a planner step, then the agent |
+| Orchestration | A LangGraph workflow: code makes a change the customer just agreed to, a planner step, then the agent |
 | Model | OpenAI, `gpt-5.6-luna` by default (set `AGENT_MODEL` to change it) |
 | Store data and policy | tau-bench retail: 500 users, 50 products, 1,000 orders |
 | Customer messages | Bitext customer support (Hugging Face) |

@@ -15,7 +15,7 @@ from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 
 from customer_support_agent import store
-from customer_support_agent.agent import run_agent
+from customer_support_agent.agent import make_tools, run_agent
 from customer_support_agent.confirm import HOW_TO_CONFIRM, asks_for_a_person, said_yes
 from harness import fresh_store, load_scenarios, run_scenario
 from test_trajectory import CHECKS, to_steps
@@ -103,13 +103,11 @@ def test_a_yes_cancels_and_the_customer_saw_everything() -> None:
     [("Cancel it", [CANCEL, "ok"]), ("Yes, but only the lamp", [CANCEL, "ok"])],
     [("Cancel it", [CANCEL, "ok"]), ("Yes, because I found it cheaper elsewhere", [CANCEL, "ok"])],
     [("Cancel it", [CANCEL, "ok"]), ("What is your return policy?", ["..."]), ("Yes", [CANCEL, "ok"])],  # old question
-    # The customer agreed to one reason, the model uses another.
-    [("Cancel it", [CANCEL, "ok"]), ("Yes", [("cancel_order", {**CANCEL[1], "reason": "ordered by mistake"}), "ok"])],
     # Only the model's word that the customer agreed.
     [("Cancel it", ["Please confirm."]), ("Yes", [CANCEL, "ok"])],
     # The model makes up a conversation in which the customer agreed.
     [("Cancel it", [CANCEL, ("cancel_order", {**CANCEL[1], "runtime": {"state": {"messages": ["Yes"]}}}), "ok"])],
-], ids=["yes-too-early", "partial-yes", "other-reason", "stale-question", "changed-reason", "never-shown", "forged-yes"])
+], ids=["yes-too-early", "partial-yes", "other-reason", "stale-question", "never-shown", "forged-yes"])
 def test_nothing_else_cancels(turns: list[tuple[str, list[Any]]]) -> None:
     conn = fresh_store()
     talk(conn, PENDING_OWNER, turns)
@@ -123,14 +121,50 @@ def test_the_next_turn_sees_the_whole_conversation(framework: str) -> None:
     run_agent("Yes", PENDING_OWNER, conn=conn, model=model, history=first)
     sent = [(m.type, f"{m.text} {json.dumps(getattr(m, 'tool_calls', []))}") for m in model.seen[0]]
     expected = [("system", "support agent"), ("human", "Cancel it"), ("ai", "cancel_order"),
-                ("tool", "confirmation_needed"), ("ai", "I need your yes."), ("human", "Yes")]
+                ("tool", "confirmation_needed"), ("ai", "I need your yes."), ("human", "Yes"),
+                ("ai", "cancel_order"), ("tool", "customer_agreed_to")]  # done by code, before the model's turn
     if framework == "dspy":
+        expected.append(expected.pop(5))  # the message being answered comes last there
         expected.insert(5, ("tool", "Sent."))  # a reply is a tool call there, so it has a result
         assert model.options == [{"tool_choice": "required", "parallel_tool_calls": False}]
         assert "Follow the script" in sent[-1][1], "the plan is given with the customer's message"
     assert [t for t, _ in sent] == [t for t, _ in expected]
     assert all(words in text for (_, text), (_, words) in zip(sent, expected))
     assert HOW_TO_CONFIRM[:20] in sent[4][1], "it also sees the question that code added to its reply"
+
+
+@pytest.mark.parametrize("yes, returned", [
+    ("Yes", 2), ("Yes, both please.", 2), ("Yes, go ahead with all of them", 2),
+    ("Yes, the pet bed", 0), ("Yes, but only the bed", 0), ("No", 0), ("Yes to the first one", 0)])
+def test_a_yes_is_carried_out_even_if_the_model_forgets(yes: str, returned: int) -> None:
+    """Code makes the change. When the customer may mean only one of several, it is left to the model."""
+    conn = fresh_store()
+    items = [r["item_id"] for r in conn.execute("SELECT item_id FROM order_items WHERE order_id = ?", (DELIVERED,))]
+    talk(conn, OWNER, [("Return both", [*map(a_return, items), "ok"]), (yes, ["Sorry, I cannot do that."])])
+    assert conn.execute("SELECT COUNT(*) FROM returns").fetchone()[0] == returned
+    talk(conn, PENDING_OWNER, [("Cancel it", [CANCEL, "ok"]), ("Yes, cancel it", ["Sorry."])])
+    assert status(conn, PENDING) == "cancelled", "with one change waiting, any plain yes is enough"
+
+
+def test_one_yes_is_good_for_one_change() -> None:
+    """Two of the same item look the same in the question, so the second needs its own yes."""
+    conn = fresh_store()
+    conn.execute("INSERT INTO order_items SELECT * FROM order_items WHERE order_id = ? AND item_id = ?", (DELIVERED, PET_BED))
+    again = ("create_return", {**a_return()[1], "reason": "another wording"})
+    talk(conn, OWNER, [("Return the bed", [a_return(), "ok"]), ("Yes", [again, "Done."])])
+    assert conn.execute("SELECT COUNT(*) FROM returns").fetchone()[0] == 1
+
+
+def test_addresses_and_totals_are_the_customers_own() -> None:
+    conn = fresh_store()
+    order = store.get_order(conn, OWNER, DELIVERED)
+    assert order["shipping_address"]["zip"] and order["items_total"] == round(sum(i["price"] for i in order["items"]), 2)
+    mine = json.loads(conn.execute("SELECT address FROM users WHERE user_id = ?", (OWNER,)).fetchone()[0])
+    assert store.list_orders(conn, OWNER)["default_address"] == mine
+    assert "address" not in json.dumps(store.get_order(conn, OWNER, PENDING)), "someone else's order gives nothing away"
+    tools = {t.name: t for t in make_tools(conn, OWNER)}
+    assert json.loads(tools["add_up"].invoke({"amounts": [3131.10, 4777.75, 367.38]})) == {"total": 8276.23}
+    assert "customer_id" not in {arg for t in tools.values() for arg in t.args}, "the model cannot name another customer"
 
 
 def test_two_items_of_one_order_can_be_returned_but_none_twice() -> None:
@@ -176,9 +210,8 @@ def test_an_address_changes_only_to_what_the_customer_agreed_to() -> None:
     reply = talk(conn, PENDING_OWNER, [ask])
     assert "12 Lake Road, Austin, TX 78701" in reply and old in reply
     talk(conn, PENDING_OWNER, [ask, ("Yes, to 14 Lake Road", [moved(), "ok"])])  # a correction, not a yes
-    talk(conn, PENDING_OWNER, [ask, ("Yes", [moved("14 Lake Road"), "ok"])])
     assert shipping_to(conn, PENDING) == old
-    talk(conn, PENDING_OWNER, [ask, ("Yes", [moved(), "Done."])])
+    talk(conn, PENDING_OWNER, [ask, ("Yes", [moved("14 Lake Road"), "ok"])])  # the model tries another street
     assert shipping_to(conn, PENDING) == "12 Lake Road" and status(conn, PENDING) == "pending"
 
 
@@ -214,10 +247,10 @@ def test_an_exchange_shows_everything_and_happens_once() -> None:
         assert shown in reply
     talk(conn, OWNER, [ask, ("Yes, but return it instead", [a_swap(), "ok"])])
     talk(conn, OWNER, [ask, ("Yes, return it", [a_swap(), "ok"])])
-    # The customer agreed to a large bed, the model asks for a grey one.
-    talk(conn, OWNER, [ask, ("Yes", [a_swap(items=[{"item_id": PET_BED, "new_options": {"size": "large", "color": "grey"}}]), "ok"])])
     assert exchanges(conn) == [] and status(conn, DELIVERED) == "delivered"
-    talk(conn, OWNER, [ask, ("Yes, please exchange it", [a_swap(), "Done."])])
+    # The customer agreed to a large bed. The model then asks for a grey one, which changes nothing.
+    grey = a_swap(items=[{"item_id": PET_BED, "new_options": {"size": "large", "color": "grey"}}])
+    talk(conn, OWNER, [ask, ("Yes, please exchange it", [grey, "Done."])])
     assert exchanges(conn) == [(PET_BED, "7381052709")] and status(conn, DELIVERED) == "exchange requested"
     talk(conn, OWNER, [ask, ("Yes", [a_swap(), "ok"])])
     talk(conn, OWNER, [("Return the bed", [a_return(), "ok"]), ("Yes", [a_return(), "ok"])])

@@ -13,7 +13,8 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
     user_id     TEXT PRIMARY KEY,
     first_name  TEXT, last_name TEXT, email TEXT,
-    city TEXT, state TEXT, zip TEXT
+    city TEXT, state TEXT, zip TEXT,
+    address TEXT                        -- the default address, as JSON like orders.address
 );
 CREATE TABLE IF NOT EXISTS payment_methods (
     payment_method_id TEXT PRIMARY KEY,
@@ -81,6 +82,10 @@ def connect(path: str | None = None) -> sqlite3.Connection:
     return conn
 
 
+def _address(address: dict[str, str]) -> str:
+    return json.dumps({k: v for k, v in address.items() if k != "country"})  # all are in the USA
+
+
 def load_store(conn: sqlite3.Connection, source: Path = STORE_JSON) -> dict[str, int]:
     """Rebuild every table and reload the store from the tau-bench JSON.
 
@@ -94,9 +99,9 @@ def load_store(conn: sqlite3.Connection, source: Path = STORE_JSON) -> dict[str,
     for u in data["users"].values():
         a = u["address"]
         conn.execute(
-            "INSERT INTO users VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO users VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (u["user_id"], u["name"]["first_name"], u["name"]["last_name"],
-             u["email"], a["city"], a["state"], a["zip"]),
+             u["email"], a["city"], a["state"], a["zip"], _address(a)),
         )
         for pm in u["payment_methods"].values():
             conn.execute(
@@ -118,7 +123,7 @@ def load_store(conn: sqlite3.Connection, source: Path = STORE_JSON) -> dict[str,
         conn.execute(
             "INSERT INTO orders VALUES (?, ?, ?, ?, ?)",
             (o["order_id"], o["user_id"], o["status"], json.dumps(tracking),
-             json.dumps({k: v for k, v in o["address"].items() if k != "country"})),  # all are in the USA
+             _address(o["address"])),
         )
         for i in o["items"]:
             conn.execute(

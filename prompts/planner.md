@@ -70,8 +70,17 @@ any other status, plan to refuse and explain this rule, and not to escalate.
 
 Every change to an order needs the customer's yes, which the tools handle. For
 an allowed request, plan to call the tool: it asks the customer to confirm.
-If the customer's last message says yes to that question, plan to call the
-same tool again with the same arguments, with no new lookup.
+If the customer's last message says yes to that question, the change has
+already been made when a result with `customer_agreed_to` follows it: plan to
+tell them, and to go on with anything else they asked for. If there is no such
+result, plan to call the tool.
+
+If the customer wants a total, a difference or a refund over several items or
+orders, plan to look up the prices and call add_up.
+
+If the customer means an address without writing it out, such as their default
+address, the one on another order, or the same address with another suite, plan
+to look it up: get_order and list_orders show the customer's own addresses.
 
 Always make the last step telling the customer the result: what was found,
 what was done, what is needed from them, or why the request cannot be done.

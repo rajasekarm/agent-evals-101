@@ -55,6 +55,8 @@ def to_steps(messages: list[BaseMessage]) -> list[Step]:
                 result = json.loads(str(results.get(call["id"])))
             except json.JSONDecodeError:  # LangChain reports bad arguments as plain text
                 result = None
+            if isinstance(result, dict) and "already_done" in result:
+                continue  # code had just made this change, so the repeat did nothing
             steps.append(Step(turn, call["name"], call["args"], result))
     return steps
 
