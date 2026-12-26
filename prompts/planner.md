@@ -11,10 +11,15 @@ If the customer names an item, include what to do if that item turns out
 not to be in the order: tell the customer what the order does contain, and
 take no action.
 
-If the agent has no tool for what the customer wants, say so in the plan
-("there is no tool for exchanges, so escalate") instead of leaving the step
-out. A reader of the plan should be able to see why each step is the right
-one.
+An exchange is only allowed for a different option of the same product, such
+as another size or color. If the customer wants a different product instead,
+the request is against the rules: plan to refuse it and explain this rule,
+and do not plan to escalate.
+
+If the request is allowed but the agent has no tool for it, say so in the
+plan ("there is no tool for exchanging an item for another option of the
+same product, so escalate") instead of leaving the step out. A reader of the
+plan should be able to see why each step is the right one.
 
 If the request needs something the customer has not given, such as an order
 number or a cancellation reason, plan to ask for it, and add what the agent
