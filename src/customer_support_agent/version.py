@@ -1,4 +1,4 @@
-"""Which agent gave this answer? A name and the settings behind it, for MLflow's Versions tab.
+"""Which agent gave this answer? A name and the settings behind it, for MLflow's "Agent versions" page.
 
     langchain-gpt-5.6-luna-a1b2c3d                    the code and prompts of commit a1b2c3d
     langchain-gpt-5.6-luna-a1b2c3d-changed-9f8e7d     that commit, plus changes not committed yet

@@ -11,6 +11,7 @@ not set            nothing is recorded, and `traced` yields None
 """
 
 import fcntl
+import logging
 import os
 import tempfile
 import urllib.request
@@ -57,6 +58,8 @@ def _connect_mlflow(uri: str) -> bool:
         urllib.request.urlopen(f"{uri}/health", timeout=3).close()
         import mlflow
 
+        # It warns that a new version has no input schema, which only matters for a model MLflow would serve.
+        logging.getLogger("mlflow.models.signature").setLevel(logging.ERROR)
         mlflow.set_tracking_uri(uri)
         mlflow.set_experiment(EXPERIMENT)
     except Exception as e:
