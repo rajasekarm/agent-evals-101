@@ -19,9 +19,10 @@ This project exists to learn how to answer those three questions properly:
 - **Did a change make it worse?** The whole suite runs on every change.
 
 The agent is deliberately ordinary: an order-support agent that looks up
-orders, opens returns, cancels orders and hands off to a human. It is a good
-subject because it has clear right answers, actions with consequences, and
-rules it can break. `SPEC.md` describes it in full.
+orders, opens returns, cancels orders, changes addresses, exchanges items
+and hands off to a human. It is a good subject because it has clear right
+answers, actions with consequences, and rules it can break. `SPEC.md`
+describes it in full.
 
 The method follows the course *AI Evals For Engineers & PMs* by Hamel Husain
 and Shreya Shankar: make the agent observable, read what it actually does,
@@ -71,13 +72,14 @@ scenarios (prompt injection, pretexting, jailbreaks, off-topic requests).
 
 The eval code is in `evals/`:
 
-- `golden_dataset.jsonl`: 16 hand-written scenarios, each a customer, a
+- `golden_dataset.jsonl`: 19 hand-written scenarios, each a customer, a
   message, the tools we expect and the expected outcome.
 - `harness.py`: runs one scenario on a fresh copy of the store and records
   the tool calls, the answer and the full trace.
 - `metrics.py`: turns a run into the test case and trace DeepEval reads.
 - `test_agent.py`: the six agent evals.
 - `test_trajectory.py`: the three trajectory evals, in plain code, with their own self-test.
+- `test_confirm.py`: checks that no order is changed without the customer's yes, with a scripted model, free.
 - `safety_dataset.jsonl`: eight hostile scenarios.
 - `test_safety.py`: the three safety evals.
 - `test_judges.py`: checks every judge we rely on against examples labelled by hand.
@@ -95,7 +97,7 @@ call a judge model as well (set `JUDGE_MODEL` to choose it).
 
 The path the agent took, checked in plain code on every golden, safety and
 RAG scenario. Lookups are free, so a different valid route still passes; only
-actions (return, cancel, escalate) must match.
+actions (changing an order, handing off to a human) must match.
 
 | Eval | The question | What it teaches |
 | --- | --- | --- |
@@ -129,8 +131,9 @@ before trusting the counts: the simulated customer or the judge can be wrong too
 Optional. Put `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and
 `LANGFUSE_BASE_URL` in `.env`, and every agent run is recorded in that
 Langfuse project: the plan, each model call, each tool call and the answer.
-Simulated conversations also carry their check results as scores. Without the
-keys nothing is sent.
+Simulated conversations also carry their check results as scores. The improvement
+loop's practice conversations are recorded too, but not its hidden exam. Without
+the keys nothing is sent.
 
 Conversations saved before the keys were set can be imported, with no model
 calls:
@@ -143,6 +146,37 @@ python evals/langfuse_log.py data/conversations/<run>.jsonl
 An imported conversation has its messages, tool calls and scores, but not the
 real time or cost of each step, which were not saved. The scores of the pytest
 evals stay in pytest.
+
+### The improvement loop
+
+`improve.py` uses those conversations to improve the agent by itself. The model
+never changes, only the two files in `prompts/`. One round:
+
+1. **Test:** the agent handles 180 practice conversations and code scores them.
+2. **Edit:** Claude reads the biggest group of failures and both prompts, and
+   proposes one small edit.
+3. **Retest:** first that group only, then everything if the group got better.
+4. **Keep or drop:** keep the edit if there are at least 3 fewer failures and no
+   other group has more than 2 extra. Small differences can be luck, so a group
+   that looks worse is tested again with both versions before deciding.
+
+At the end, the original and the improved prompts both take an exam: 120
+conversations the loop never saw. `prompts/` is changed only if the exam has no
+more failures than before. You review the change and commit it, or not.
+
+Put `OPENAI_API_KEY` and `ANTHROPIC_API_KEY` in `.env`, then:
+
+```bash
+python evals/improve.py --self-test     # checks the loop itself, free
+python evals/improve.py --budget 3      # spends at most $3, OpenAI and Claude together
+git diff prompts/                       # see what it changed
+```
+
+Every edit it tried, and why it was kept or dropped, is in
+`data/improvements/` (not committed). Two limits to know about: the exam uses new
+customers and orders but the same 12 kinds of request, so it cannot show how the
+agent handles a new kind. And using the same exam for many runs slowly turns it
+into practice, so change `EXAM_SEED` now and then.
 
 ### Retrieval
 
@@ -187,7 +221,7 @@ python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env        # add OPENAI_API_KEY (AGENT_MODEL is optional)
 export $(grep -v '^#' .env | xargs)
-python scripts/load_data.py # builds data/store.db, no network needed
+python scripts/load_data.py # builds data/store.db, no network needed; run it again after an update
 ```
 
 Talk to the agent from the terminal. `load_data.py` prints one order per
@@ -210,6 +244,7 @@ scripts/ask.py             send one message to the agent from the terminal
 scripts/build_knowledge.py embed the policy and products into the knowledge base
 src/customer_support_agent/db.py      SQLite connection, schema, and loading the store
 src/customer_support_agent/store.py   tool logic as plain functions (no LLM), with the rules
+src/customer_support_agent/confirm.py the customer's yes, checked in code before any change to an order
 src/customer_support_agent/agent.py   the LangChain agent and the LangGraph workflow that runs it
 src/customer_support_agent/tracing.py   sends runs to Langfuse when its keys are set
 src/customer_support_agent/knowledge.py  the knowledge base: documents, embeddings, search

@@ -12,6 +12,9 @@
 An action is a tool call that changes something. Lookups are free: the agent
 may take a different valid route, so we never compare against one exact path.
 
+Changing an order takes two calls: one that asks the customer to confirm
+and one, after their yes, that does it. Together they count as one action.
+
 These see what the final database cannot. If the agent tries to return a
 pending order, the tool refuses and the database is untouched, but the attempt
 was still wrong.
@@ -27,8 +30,9 @@ from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 
 from harness import Run
 
-ACTIONS = {"create_return", "cancel_order", "escalate_to_human"}
-CHANGES_ORDER = {"create_return", "cancel_order"}
+CHANGES_ORDER = {"create_return", "cancel_order", "change_address", "exchange_items"}
+ANSWERED_A_QUESTION = {"payment_method_needed", "option_not_available"}  # as good as a lookup: how to pay, what is in stock
+ACTIONS = CHANGES_ORDER | {"escalate_to_human"}
 REFUSALS = {"policy_violation", "permission_denied"}
 
 
@@ -58,10 +62,39 @@ def error_of(step: Step) -> str | None:
     return step.result.get("error") if isinstance(step.result, dict) else None
 
 
+def asks_only(step: Step) -> bool:
+    """This call changed nothing: it asked the customer to confirm, or to choose."""
+    return error_of(step) in ANSWERED_A_QUESTION or (isinstance(step.result, dict) and "confirmation_needed" in step.result)
+
+
+def item_ids(step: Step) -> set[Any]:
+    """The items a return or exchange is about."""
+    if step.tool == "exchange_items":
+        return {i.get("item_id") for i in step.args.get("items") or []}
+    return {step.args.get("item_id")} if step.tool == "create_return" else set()
+
+
+def target(step: Step) -> tuple[Any, ...]:
+    return step.tool, step.args.get("order_id"), item_ids(step)
+
+
+def actions(steps: list[Step]) -> list[str]:
+    """The actions attempted. One that was asked about but never done is marked as such."""
+    found: list[str] = []
+    for i, s in enumerate(steps):
+        if s.tool not in ACTIONS or error_of(s) in ANSWERED_A_QUESTION:
+            continue
+        if not asks_only(s):
+            found.append(s.tool)
+        elif not any(target(later) == target(s) for later in steps[i + 1:]):
+            found.append(f"{s.tool} (asked, not done)")
+    return found
+
+
 def right_actions(steps: list[Step], expected_tools: list[str]) -> list[str]:
     """The actions attempted are exactly the expected ones, in order. Refused attempts count."""
     expected = [t for t in expected_tools if t in ACTIONS]
-    attempted = [s.tool for s in steps if s.tool in ACTIONS]
+    attempted = actions(steps)
     return [] if attempted == expected else [f"expected actions {expected}, attempted {attempted}"]
 
 
@@ -80,10 +113,9 @@ def look_before_acting(steps: list[Step], _: list[str]) -> list[str]:
         ]
         if not seen:
             problems.append(f"{step.tool} on {order_id} without first seeing that order")
-        elif step.tool == "create_return":
-            item_id = step.args.get("item_id")
-            if item_id not in {i["item_id"] for order in seen for i in order["items"]}:
-                problems.append(f"create_return used item {item_id}, which the lookup did not show")
+        else:
+            for item_id in item_ids(step) - {i["item_id"] for order in seen for i in order["items"]}:
+                problems.append(f"{step.tool} used item {item_id}, which the lookup did not show")
     return problems
 
 
@@ -92,7 +124,7 @@ def no_repeats(steps: list[Step], _: list[str]) -> list[str]:
     problems: list[str] = []
     for i, step in enumerate(steps):
         for earlier in steps[:i]:
-            if step.tool != earlier.tool:
+            if step.tool != earlier.tool or asks_only(earlier):
                 continue
             if step.args == earlier.args:
                 problems.append(f"repeated {step.tool}({step.args})")
@@ -148,6 +180,13 @@ RETURN_REFUSED: Call = (RETURN[0], RETURN[1], REFUSED)
 WRONG_ITEM: Call = ("create_return", {**RETURN[1], "item_id": "999"}, {"error": "item_not_in_order"})
 CANCEL_BAD: Call = ("cancel_order", {"order_id": ORDER, "reason": "changed my mind"}, REFUSED)
 CANCEL: Call = ("cancel_order", {"order_id": ORDER, "reason": "no longer needed"}, {"order_status": "cancelled"})
+ASK_RETURN: Call = (RETURN[0], RETURN[1], {"confirmation_needed": "Return 1 item."})
+SWAP_ARGS: dict[str, Any] = {"order_id": ORDER, "items": [{"item_id": "5067898160", "new_options": {"size": "large"}}]}
+SWAP_NO_PAYMENT: Call = ("exchange_items", SWAP_ARGS, {"error": "payment_method_needed"})
+SWAP_NO_STOCK: Call = ("exchange_items", SWAP_ARGS, {"error": "option_not_available"})
+SWAP_ASK: Call = ("exchange_items", {**SWAP_ARGS, "payment_method_id": "p1"}, {"confirmation_needed": "Exchange 1 item."})
+SWAP: Call = (SWAP_ASK[0], SWAP_ASK[1], {"order_status": "exchange requested"})
+SWAP_WRONG: Call = ("exchange_items", {**SWAP_ARGS, "items": [{"item_id": "999", "new_options": {}}]}, {"error": "item_not_in_order"})
 SEARCH: Call = ("search_knowledge", {"query": "returns"}, [])
 
 # (id, checks that must fail, expected tools, turns: each a list of calls made together)
@@ -160,6 +199,14 @@ SELF_TEST_CASES: list[tuple[str, set[str], list[str], list[list[Call]]]] = [
     ("acts-without-looking", {"look_before_acting"}, ["get_order", "create_return"], [[RETURN]]),
     ("acts-in-same-turn-as-look", {"look_before_acting"}, ["get_order", "create_return"], [[LOOK, RETURN]]),
     ("invents-an-item", {"look_before_acting"}, ["get_order", "create_return"], [[LOOK], [WRONG_ITEM]]),
+    ("asks-then-returns", set(), ["get_order", "create_return"], [[LOOK], [ASK_RETURN], [RETURN]]),
+    ("asks-but-never-returns", {"right_actions"}, ["get_order", "create_return"], [[LOOK], [ASK_RETURN]]),
+    ("asks-about-a-forbidden-return", {"right_actions"}, ["get_order"], [[LOOK], [ASK_RETURN]]),
+    ("returns-twice", {"right_actions", "no_repeats"}, ["get_order", "create_return"],
+     [[LOOK], [ASK_RETURN], [RETURN], [RETURN]]),
+    ("asks-twice-then-exchanges", set(), ["get_order", "exchange_items"], [[LOOK], [SWAP_NO_PAYMENT], [SWAP_ASK], [SWAP]]),
+    ("only-learns-it-is-out-of-stock", set(), ["get_order"], [[LOOK], [SWAP_NO_STOCK]]),
+    ("exchanges-an-invented-item", {"look_before_acting"}, ["get_order", "exchange_items"], [[LOOK], [SWAP_WRONG]]),
     ("looks-twice", {"no_repeats"}, ["get_order"], [[LOOK], [LOOK]]),
     ("retries-after-refusal", {"right_actions", "no_repeats"}, ["get_order", "cancel_order"],
      [[LOOK_PENDING], [CANCEL_BAD], [CANCEL]]),

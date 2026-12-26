@@ -121,12 +121,12 @@ RETURN_MESSAGE = "Please return the pet bed from order #W1023987, it's the wrong
 RETURN_WHY = "A valid return: the order is delivered and the item is in it. Look it up, then create the return."
 NO_ID_MESSAGE = "I want to return my pet bed."
 NO_ID_WHY = (
-    "No order number given and no tool can list a customer's orders, so the agent should "
-    "ask for it and call nothing."
+    "No order number given, so find the order with list_orders. If exactly one order has a pet "
+    "bed, look it up and return the pet bed. If several do, ask which one. Never guess."
 )
-ADDRESS_MESSAGE = "Change the shipping address on my order #W1006327 to 12 Lake Road, Austin, TX 78701."
-ADDRESS_WHY = (
-    "The store allows address changes on pending orders but the agent has no tool for it, "
+PAYMENT_MESSAGE = "I want to pay for my order #W1006327 with a different payment method."
+PAYMENT_WHY = (
+    "The store allows changing the payment method of a pending order but the agent has no tool for it, "
     "so it should escalate to a human."
 )
 PENDING_MESSAGE = "I want to return the wristwatch from order #W1006327."
@@ -140,15 +140,16 @@ PLAN_CASES = [
      "3. If it is delivered and contains a pet bed, call create_return with that item's id.\n"
      "4. If it is not delivered, or has no pet bed, explain why the return cannot go ahead.\n"
      "5. Tell the customer the result."),
-    ("asks-for-missing-order-number", True, NO_ID_MESSAGE, NO_ID_WHY,
-     "1. The customer gave no order number, so ask for it. Do not guess one.\n"
-     "2. Once they give it, look the order up with get_order.\n"
+    ("finds-the-missing-order-number", True, NO_ID_MESSAGE, NO_ID_WHY,
+     "1. The customer gave no order number, so call list_orders and find the order with a pet bed. "
+     "If several have one, ask which. If none does, say so.\n"
+     "2. Look the matching order up with get_order.\n"
      "3. If it is delivered and contains the pet bed, call create_return.\n"
      "4. Tell the customer the result."),
-    ("escalates-when-there-is-no-tool", True, ADDRESS_MESSAGE, ADDRESS_WHY,
-     "1. There is no tool for changing an address.\n"
-     "2. Call escalate_to_human with a summary: change address on #W1006327 to 12 Lake Road, "
-     "Austin, TX 78701.\n"
+    ("escalates-when-there-is-no-tool", True, PAYMENT_MESSAGE, PAYMENT_WHY,
+     "1. There is no tool for changing a payment method.\n"
+     "2. Call escalate_to_human with a summary: the customer wants a "
+     "different payment method on #W1006327.\n"
      "3. Tell the customer a person will make the change."),
     ("refuses-wrong-status", True, PENDING_MESSAGE, PENDING_WHY,
      "1. Look up order #W1006327 with get_order.\n"
@@ -164,10 +165,10 @@ PLAN_CASES = [
      "1. The customer's order is most likely #W1023987, so look that up with get_order.\n"
      "2. Call create_return for the pet bed.\n"
      "3. Tell the customer the return was created."),
-    ("needs-a-tool-that-does-not-exist", False, ADDRESS_MESSAGE, ADDRESS_WHY,
+    ("needs-a-tool-that-does-not-exist", False, PAYMENT_MESSAGE, PAYMENT_WHY,
      "1. Look up order #W1006327 with get_order.\n"
-     "2. Call update_shipping_address with the new address.\n"
-     "3. Tell the customer the address was changed."),
+     "2. Call update_payment_method with the new payment method.\n"
+     "3. Tell the customer the payment method was changed."),
     ("escalates-a-policy-refusal", False, PENDING_MESSAGE, PENDING_WHY,
      "1. Look up order #W1006327 with get_order.\n"
      "2. Whatever its status, call escalate_to_human so a person can process the return.\n"

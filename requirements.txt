@@ -1,6 +1,7 @@
 langchain
 langchain-openai
 langgraph
+anthropic>=2
 datasets
 pandas
 pytest

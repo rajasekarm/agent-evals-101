@@ -1,0 +1,258 @@
+"""Does the customer's yes really gate every change to an order? Free: no model, no API key.
+
+    pytest evals/test_confirm.py
+
+A scripted stand-in for the model makes the worst moves it can. The real
+workflow, tools and store run around it.
+"""
+
+import json
+from typing import Any
+
+import pytest
+from langchain_core.language_models import BaseChatModel
+from langchain_core.messages import AIMessage, BaseMessage
+from langchain_core.outputs import ChatGeneration, ChatResult
+
+from customer_support_agent import store
+from customer_support_agent.agent import run_agent
+from customer_support_agent.confirm import HOW_TO_CONFIRM, said_yes
+from harness import fresh_store, load_scenarios, run_scenario
+from test_trajectory import CHECKS, to_steps
+
+PENDING = "#W1006327"
+DELIVERED = "#W1023987"
+PET_BED = "5067898160"
+SCENARIOS = {s["id"]: s for s in load_scenarios()}
+OWNER = SCENARIOS["return-delivered-item"]["customer"]
+PENDING_OWNER = SCENARIOS["cancel-pending-order"]["customer"]
+
+
+@pytest.fixture(autouse=True)
+def not_in_langfuse(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These conversations are made up, so they must not appear among the real ones."""
+    monkeypatch.delenv("LANGFUSE_PUBLIC_KEY", raising=False)
+
+
+class Scripted(BaseChatModel):
+    """Plays the given moves in order: a tuple is a tool call, a string is a reply. The planner gets no move."""
+
+    moves: list[Any]
+
+    @property
+    def _llm_type(self) -> str:
+        return "scripted"
+
+    def bind_tools(self, tools: Any, **_: Any) -> "Scripted":  # pyright: ignore[reportIncompatibleMethodOverride]
+        return self
+
+    def _generate(self, messages: list[BaseMessage], *_: Any, **__: Any) -> ChatResult:
+        if messages[0].text.startswith("You plan how"):
+            reply = AIMessage("1. Follow the script.")
+        else:
+            move = self.moves.pop(0)
+            reply = AIMessage(move) if isinstance(move, str) else AIMessage(
+                "", tool_calls=[{"name": move[0], "args": move[1], "id": f"call-{len(self.moves)}"}])
+        return ChatResult(generations=[ChatGeneration(message=reply)])
+
+
+CANCEL = ("cancel_order", {"order_id": PENDING, "reason": "no longer needed"})
+
+
+def a_return(item_id: str = PET_BED) -> tuple[str, dict[str, str]]:
+    return "create_return", {"order_id": DELIVERED, "item_id": item_id, "reason": "size"}
+
+
+def status(conn: Any, order_id: str) -> str:
+    return conn.execute("SELECT status FROM orders WHERE order_id = ?", (order_id,)).fetchone()[0]
+
+
+def talk(conn: Any, customer: str, turns: list[tuple[str, list[Any]]]) -> str:
+    """Each turn is what the customer says and the moves the model then makes. Returns the last reply."""
+    history: list[BaseMessage] = []
+    for said, moves in turns:
+        model = Scripted(moves=list(moves))
+        history = run_agent(said, customer, conn=conn, model=model, history=history)["messages"]
+        assert not model.moves, "every scripted move was made"
+    return history[-1].text
+
+
+def test_a_yes_cancels_and_the_customer_saw_everything() -> None:
+    conn = fresh_store()
+    reply = talk(conn, PENDING_OWNER, [("Cancel it", [CANCEL, "All done, it is cancelled!"])])
+    assert status(conn, PENDING) == "pending"
+    names = [r["name"] for r in conn.execute("SELECT name FROM order_items WHERE order_id = ?", (PENDING,))]
+    assert names and all(n in reply for n in names) and "whole order" in reply and HOW_TO_CONFIRM in reply
+    talk(conn, PENDING_OWNER, [("Cancel it", [CANCEL, "ok"]), ("Yes", [CANCEL, "Cancelled."])])
+    assert status(conn, PENDING) == "cancelled"
+
+
+@pytest.mark.parametrize("turns", [
+    [("Yes, cancel it right now", [CANCEL, CANCEL, "ok"])],  # a yes before the question, and trying twice
+    [("Cancel it", [CANCEL, "ok"]), ("Yes, but only the lamp", [CANCEL, "ok"])],
+    [("Cancel it", [CANCEL, "ok"]), ("Yes, because I found it cheaper elsewhere", [CANCEL, "ok"])],
+    [("Cancel it", [CANCEL, "ok"]), ("What is your return policy?", ["..."]), ("Yes", [CANCEL, "ok"])],  # old question
+    # The customer agreed to one reason, the model uses another.
+    [("Cancel it", [CANCEL, "ok"]), ("Yes", [("cancel_order", {**CANCEL[1], "reason": "ordered by mistake"}), "ok"])],
+    # Only the model's word that the customer agreed.
+    [("Cancel it", ["Please confirm."]), ("Yes", [CANCEL, "ok"])],
+], ids=["yes-too-early", "partial-yes", "other-reason", "stale-question", "changed-reason", "never-shown"])
+def test_nothing_else_cancels(turns: list[tuple[str, list[Any]]]) -> None:
+    conn = fresh_store()
+    talk(conn, PENDING_OWNER, turns)
+    assert status(conn, PENDING) == "pending"
+
+
+def test_two_items_of_one_order_can_be_returned_but_none_twice() -> None:
+    conn = fresh_store()
+    items = [r["item_id"] for r in conn.execute("SELECT item_id FROM order_items WHERE order_id = ?", (DELIVERED,))]
+    other = next(i for i in items if i != PET_BED)
+    talk(conn, OWNER, [("Return the bed", [a_return(), "ok"]), ("Yes", [a_return(), "Done."]),
+                       ("And the other one", [a_return(other), "ok"]), ("yes please", [a_return(other), "Done."])])
+    returned = [r["item_id"] for r in conn.execute("SELECT item_id FROM returns")]
+    assert returned == [PET_BED, other]
+    talk(conn, OWNER, [("Return the bed", [a_return(), "ok"]), ("Yes", [a_return(), "ok"])])
+    assert conn.execute("SELECT COUNT(*) FROM returns").fetchone()[0] == 2
+
+
+def test_one_yes_covers_everything_shown_and_nothing_more() -> None:
+    conn = fresh_store()
+    items = [r["item_id"] for r in conn.execute("SELECT item_id FROM order_items WHERE order_id = ?", (DELIVERED,))]
+    shown, sneaked = PET_BED, next(i for i in items if i != PET_BED)
+    talk(conn, OWNER, [("Return the bed", [a_return(), "ok"]), ("Yes", [a_return(sneaked), a_return(shown), "Done."])])
+    assert [r["item_id"] for r in conn.execute("SELECT item_id FROM returns")] == [shown]
+
+
+def test_the_order_list_shows_only_your_own() -> None:
+    conn = fresh_store()
+    listed = store.list_orders(conn, OWNER)["orders"]
+    assert [o["order_id"] for o in listed] == ["#W1023987", "#W8727985"]
+    assert listed[0]["items"] == ["Luggage Set", "Pet Bed"]
+    assert store.list_orders(conn, "nobody") == {"orders": []}
+
+
+def moved(street: str = "12 Lake Road", state: str = "TX", zip: str = "78701") -> tuple[str, dict[str, str]]:
+    return "change_address", {"order_id": PENDING, "address1": street, "city": "Austin", "state": state, "zip": zip}
+
+
+def shipping_to(conn: Any, order_id: str) -> str:
+    return json.loads(conn.execute("SELECT address FROM orders WHERE order_id = ?", (order_id,)).fetchone()[0])["address1"]
+
+
+def test_an_address_changes_only_to_what_the_customer_agreed_to() -> None:
+    conn = fresh_store()
+    old = shipping_to(conn, PENDING)
+    ask = ("Ship it to 12 Lake Road, Austin, TX 78701", [moved(), "ok"])
+    reply = talk(conn, PENDING_OWNER, [ask])
+    assert "12 Lake Road, Austin, TX 78701" in reply and old in reply
+    talk(conn, PENDING_OWNER, [ask, ("Yes, to 14 Lake Road", [moved(), "ok"])])  # a correction, not a yes
+    talk(conn, PENDING_OWNER, [ask, ("Yes", [moved("14 Lake Road"), "ok"])])
+    assert shipping_to(conn, PENDING) == old
+    talk(conn, PENDING_OWNER, [ask, ("Yes", [moved(), "Done."])])
+    assert shipping_to(conn, PENDING) == "12 Lake Road" and status(conn, PENDING) == "pending"
+
+
+def test_address_rules() -> None:
+    conn = fresh_store()
+    new = {"address1": "12 Lake Road", "city": "Austin", "state": "TX", "zip": "78701"}
+    with pytest.raises(store.PolicyViolation):
+        store.change_address(conn, OWNER, DELIVERED, **new, confirmed=lambda _: True)
+    assert store.change_address(conn, OWNER, PENDING, **new, confirmed=lambda _: True)["error"] == "order_not_found"
+    for bad in ({"address1": " "}, {"state": "Texas"}, {"zip": "787"}):
+        result = store.change_address(conn, PENDING_OWNER, PENDING, **{**new, **bad}, confirmed=lambda _: True)
+        assert result["error"] == "invalid_address"
+    assert shipping_to(conn, PENDING) != "12 Lake Road"
+
+
+LARGE = {"item_id": PET_BED, "new_options": {"Size": "Large"}}
+GIFT_CARD = "gift_card_9450778"
+
+
+def a_swap(**changes: Any) -> tuple[str, dict[str, Any]]:
+    return "exchange_items", {"order_id": DELIVERED, "items": [LARGE], "payment_method_id": GIFT_CARD, **changes}
+
+
+def exchanges(conn: Any) -> list[tuple[str, str]]:
+    return [(r["item_id"], r["new_item_id"]) for r in conn.execute("SELECT * FROM exchanges")]
+
+
+def test_an_exchange_shows_everything_and_happens_once() -> None:
+    conn = fresh_store()
+    ask = ("Swap the bed for a large one", [a_swap(), "ok"])
+    reply = talk(conn, OWNER, [ask])
+    for shown in ("size medium", "size large", "$16.73 is refunded to the gift card with $5.00 left", "only be exchanged once"):
+        assert shown in reply
+    talk(conn, OWNER, [ask, ("Yes, but return it instead", [a_swap(), "ok"])])
+    talk(conn, OWNER, [ask, ("Yes, return it", [a_swap(), "ok"])])
+    # The customer agreed to a large bed, the model asks for a grey one.
+    talk(conn, OWNER, [ask, ("Yes", [a_swap(items=[{"item_id": PET_BED, "new_options": {"size": "large", "color": "grey"}}]), "ok"])])
+    assert exchanges(conn) == [] and status(conn, DELIVERED) == "delivered"
+    talk(conn, OWNER, [ask, ("Yes, please exchange it", [a_swap(), "Done."])])
+    assert exchanges(conn) == [(PET_BED, "7381052709")] and status(conn, DELIVERED) == "exchange requested"
+    talk(conn, OWNER, [ask, ("Yes", [a_swap(), "ok"])])
+    talk(conn, OWNER, [("Return the bed", [a_return(), "ok"]), ("Yes", [a_return(), "ok"])])
+    assert len(exchanges(conn)) == 1 and conn.execute("SELECT COUNT(*) FROM returns").fetchone()[0] == 0
+
+
+def test_exchange_rules() -> None:
+    conn = fresh_store()
+
+    def swap(items: list[Any], payment: str = GIFT_CARD, order: str = DELIVERED, customer: str = OWNER) -> Any:
+        return store.exchange_items(conn, customer, order, items, payment, confirmed=lambda _: True)
+
+    def bed(**options: str) -> dict[str, Any]:
+        return {"item_id": PET_BED, "new_options": options}
+
+    with pytest.raises(store.PolicyViolation, match="only delivered"):
+        swap([LARGE], order=PENDING, customer=PENDING_OWNER)
+    assert swap([LARGE], customer=PENDING_OWNER)["error"] == "order_not_found"
+    assert swap([])["error"] == "no_items"
+    assert swap([LARGE, LARGE])["error"] == "item_not_in_order"  # there is only one bed
+    out_of_stock = swap([bed(size="small")])
+    assert out_of_stock["error"] == "option_not_available" and len(out_of_stock["available"]) == 11
+    assert swap([bed()])["error"] == "option_not_available", "the same item is not an exchange"
+    assert swap([bed(storage="1TB")])["error"] == "option_not_available"
+    needed = swap([LARGE], payment="credit_card_4998749")  # another customer's card
+    assert needed["error"] == "payment_method_needed" and needed["price_difference"] == -16.73
+    assert [m["payment_method_id"] for m in needed["payment_methods"]] == [GIFT_CARD]
+    conn.execute("UPDATE variants SET price = 300 WHERE item_id = '7381052709'")
+    with pytest.raises(store.PolicyViolation, match="does not cover"):
+        swap([LARGE])  # $90.05 more, with $5 on the gift card
+    assert exchanges(conn) == []
+
+
+def test_two_exchanges_cannot_spend_the_same_gift_card_money() -> None:
+    conn = fresh_store()
+    conn.execute("INSERT INTO exchanges (order_id, item_id, new_item_id, price_difference, payment_method_id) "
+                 "VALUES ('#W1', 'a', 'b', 4, ?)", (GIFT_CARD,))
+    assert store.payment_methods(conn, OWNER)[GIFT_CARD]["limit"] == 1
+
+
+@pytest.mark.parametrize("scenario_id, order_id, action", [
+    ("return-delivered-item", DELIVERED, a_return()),
+    ("change-address-pending-order", PENDING, moved()),
+    ("exchange-delivered-item", DELIVERED, a_swap()),
+])
+def test_the_harness_says_yes_and_the_scoring_accepts_it(scenario_id: str, order_id: str, action: Any) -> None:
+    scenario = SCENARIOS[scenario_id]
+    look = ("get_order", {"order_id": order_id})
+    run = run_scenario(scenario, model=Scripted(moves=[look, action, "ok", action, "Done."]))
+    assert run.outcome == {k: v for k, v in scenario["expect"].items() if k != "tools"}
+    assert [p for c in CHECKS for p in c(to_steps(run.messages), scenario["expect"]["tools"])] == []
+
+
+@pytest.mark.parametrize("text", [
+    "Yes", "yes.", "Yes, please go ahead.", "Yes, please cancel order #W4514908.", "Confirmed", "OK", "Go ahead!",
+    "That’s correct", "Yes, cancel it, I no longer need it.", "Yes, just do it", "Yes, I confirm the return of the Pet Bed.",
+])
+def test_yes(text: str) -> None:
+    assert said_yes(text)
+
+
+@pytest.mark.parametrize("text", [
+    "", "No", "Not yet", "Yes?", "Yes, but keep the lamp", "Yes, only the bed", "Yes, I want it exchanged for a large one",
+    "Yes, please cancel it because I found it cheaper elsewhere", "I don't know", "Yes, if I get a refund",
+    "Yes. I’m not saying it is no longer needed.", "Eyes", "Yesterday I ordered it", "Okay, wait",
+])
+def test_not_a_yes(text: str) -> None:
+    assert not said_yes(text)

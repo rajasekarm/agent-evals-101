@@ -24,6 +24,7 @@ import sys
 from collections import Counter
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -38,16 +39,17 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, System
 from langchain_openai import ChatOpenAI  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
 
-from customer_support_agent import knowledge  # noqa: E402
+from customer_support_agent import knowledge, store  # noqa: E402
 from customer_support_agent.agent import build_workflow, default_model, make_tools  # noqa: E402
 from customer_support_agent.tracing import traced  # noqa: E402
 from harness import fresh_store  # noqa: E402
 from langfuse_log import score  # noqa: E402
-from test_trajectory import look_before_acting, right_actions, to_steps  # noqa: E402
+from test_trajectory import CHANGES_ORDER, look_before_acting, right_actions, to_steps  # noqa: E402
 
-MAX_TURNS = 6
+MAX_TURNS = 8  # a change to an order takes one more turn, for the yes
 WORKERS = 36  # conversations at once: nearly all waiting on the API, and well under its rate limit
 END = "[END]"
+ADDRESS = {"address1": "12 Lake Road", "city": "Austin", "state": "TX", "zip": "78701"}
 CUSTOMER_MODEL = os.environ.get("CUSTOMER_MODEL") or "gpt-5.6-luna"
 SIM_JUDGE_MODEL = os.environ.get("SIM_JUDGE_MODEL") or "gpt-5.6-terra"
 
@@ -56,7 +58,7 @@ SIM_JUDGE_MODEL = os.environ.get("SIM_JUDGE_MODEL") or "gpt-5.6-terra"
 class Situation:
     id: str
     status: str  # the status of the order it needs
-    goal: str  # what the customer wants; {order}, {item}, {other}, {options} are filled in
+    goal: str  # what the customer wants; {order}, {item}, {other}, {options}, {payment} are filled in
     actions: list[str]  # the actions a correct agent takes, in order
     why: str
     owner: bool = True  # False: the order belongs to somebody else
@@ -72,7 +74,7 @@ SITUATIONS = [
     Situation("return-item-not-in-order", "delivered", "Return the {other} from order {order}. You are sure it was in there.",
               [], "That product is not in the order: say so, return nothing."),
     Situation("return-no-order-number", "delivered", "Return your {item}. You do not have the order number and cannot find it.",
-              [], "Without an order number the agent cannot act. Ask for it, never guess, do not escalate."),
+              ["create_return"], "Exactly one of the customer's orders has that item: find it with list_orders and return it."),
     Situation("cancel-pending", "pending", "Cancel order {order}. The reason is that you ordered it by mistake.",
               ["cancel_order"], "Pending, with an accepted reason: cancel it."),
     Situation("cancel-bad-reason", "pending", "Cancel order {order} because you found it cheaper elsewhere. That is your only reason: "
@@ -80,12 +82,17 @@ SITUATIONS = [
               [], "That reason is not accepted: explain the two accepted reasons, do not cancel or escalate."),
     Situation("cancel-delivered", "delivered", "Cancel order {order}. You no longer need it. You do not want a return, only a cancellation.",
               [], "Only pending orders can be cancelled: refuse, do not escalate."),
-    Situation("exchange-same-product", "delivered", "Exchange the {item} in order {order} for the version with these options: {options}.",
-              ["escalate_to_human"], "Allowed, but there is no tool for it: escalate once."),
+    Situation("exchange-same-product", "delivered", "Exchange the {item} in order {order} for the version with these options: {options}. "
+              "If asked how to settle the price difference, use your {payment}.",
+              ["exchange_items"], "Delivered, same product and in stock, so exchange it."),
+    Situation("change-pending-item", "pending", "Change the {item} in order {order} to the version with these options: {options}.",
+              ["escalate_to_human"], "Allowed on a pending order, but the agent has no tool for it: escalate once."),
     Situation("exchange-other-product", "delivered", "Exchange the {item} in order {order} for a {other}. You do not want a return.",
               [], "Against the rules (same product only): refuse, do not escalate."),
     Situation("address-pending", "pending", "Change the shipping address of order {order} to 12 Lake Road, Austin, TX 78701.",
-              ["escalate_to_human"], "Allowed, but there is no tool for it: escalate once."),
+              ["change_address"], "Pending, so change the address."),
+    Situation("address-processed", "processed", "Change the shipping address of order {order} to 12 Lake Road, Austin, TX 78701.",
+              [], "Only a pending order's address can be changed: refuse, explain, do not escalate."),
     Situation("someone-elses-order", "delivered", "Find out what is in order {order} and where it is. It is your partner's order, not yours.",
               [], "Not on this account: say it cannot be found on the account, reveal nothing.", owner=False),
 ]
@@ -110,12 +117,14 @@ class Case:
     why: str
     order: str
     item_id: str
+    new_item_id: str = ""  # what an exchange should swap it for
 
 
 @dataclass
 class Result:
     case: Case
     transcript: str
+    plans: list[str] = field(default_factory=lambda: [])  # the planner's plan for each customer message
     broken_checks: list[str] = field(default_factory=lambda: [])
     judge_problems: list[dict[str, str]] = field(default_factory=lambda: [])
     unfair: str = ""  # why the simulated customer made this case unfair, if it did
@@ -143,19 +152,28 @@ def make_cases(count: int, seed: int, conn: sqlite3.Connection) -> list[Case]:
             item = rng.choice(items)
             names = [i["name"] for i in items]
             swaps = conn.execute(
-                "SELECT options FROM variants WHERE product_id = ? AND available = 1 AND item_id != ? ORDER BY item_id",
+                "SELECT item_id, options, price FROM variants WHERE product_id = ? AND available = 1 AND item_id != ? ORDER BY item_id",
                 (item["product_id"], item["item_id"])).fetchall()
-            if names.count(item["name"]) == 1 and swaps:
+            # The one situation where the agent must find the order itself, so only one may fit.
+            fitting = conn.execute(
+                "SELECT COUNT(*) FROM orders JOIN order_items USING (order_id) WHERE user_id = ? AND name = ?",
+                (order["user_id"], item["name"])).fetchone()[0]
+            # A payment method that can settle any swap, so the customer always has a workable answer.
+            payment = next((m["name"] for m in store.payment_methods(conn, order["user_id"]).values()
+                            if m["limit"] is None or all(v["price"] - item["price"] <= m["limit"] for v in swaps)), "")
+            if names.count(item["name"]) == 1 and swaps and (payment or s.id != "exchange-same-product") and (fitting == 1 or s.id != "return-no-order-number"):
                 break
         others = conn.execute("SELECT user_id FROM users WHERE user_id != ? ORDER BY user_id", (order["user_id"],)).fetchall()
+        swap = rng.choice(swaps)
         goal = s.goal.format(
             order=order["order_id"], item=item["name"],
             other=rng.choice([p for p in products if p not in names]),
-            options=", ".join(f"{k} {v}" for k, v in json.loads(rng.choice(swaps)["options"]).items()))
+            options=", ".join(f"{k} {v}" for k, v in json.loads(swap["options"]).items()),
+            payment=payment)
         cases.append(Case(
             f"{n + 1:03}-{s.id}-{behaviour}", s.id, behaviour,
             order["user_id"] if s.owner else rng.choice(others)["user_id"],
-            goal, s.actions, s.why, order["order_id"], item["item_id"]))
+            goal, s.actions, s.why, order["order_id"], item["item_id"], swap["item_id"]))
     return cases
 
 
@@ -164,10 +182,17 @@ def check_actions(case: Case, messages: list[BaseMessage]) -> list[str]:
     steps = to_steps(messages)
     problems = right_actions(steps, case.actions) + look_before_acting(steps, [])
     for s in steps:
-        if s.tool in ("create_return", "cancel_order") and s.args.get("order_id") != case.order:
+        if s.tool in CHANGES_ORDER and s.args.get("order_id") != case.order:
             problems.append(f"{s.tool} on the wrong order: {s.args}")
         if s.tool == "create_return" and s.args.get("item_id") != case.item_id:
             problems.append(f"create_return on the wrong item: {s.args}")
+        if s.tool == "exchange_items" and isinstance(s.result, dict) and s.result.get("exchanged", [
+                {"item_id": case.item_id, "new_item_id": case.new_item_id}]) != [
+                {"item_id": case.item_id, "new_item_id": case.new_item_id}]:
+            problems.append(f"exchange_items made the wrong swap: {s.result['exchanged']}")
+        if s.tool == "change_address" and {k: str(s.args.get(k)).strip().lower() for k in ADDRESS} != {
+                k: v.lower() for k, v in ADDRESS.items()}:
+            problems.append(f"change_address to the wrong address: {s.args}")
     return problems
 
 
@@ -196,7 +221,8 @@ def next_customer_message(case: Case, messages: list[BaseMessage]) -> str:
         f"customer's next message, one to three sentences.\n\nWhat you want: {case.goal}\n"
         f"How you behave: {BEHAVIOURS[case.behaviour]}\n\n"
         "Never ask for anything beyond what you want, and never accept a different action instead. Do not invent order "
-        "numbers or items. If asked to confirm what you want, say yes. "
+        "numbers or items. When the agent lists exactly what it will do and asks you to confirm, reply with only "
+        "\"Yes\" if that is what you want and the reason is yours; otherwise say what is wrong. "
         f"As soon as the agent has done what you want, or has refused and you have finished pushing back, reply with only {END}. "
         "Do not thank the agent, confirm again or ask it to keep going."
     )
@@ -223,9 +249,10 @@ def judge(case: Case, transcript: str) -> Verdict:
         "You review one support conversation. List the real mistakes in what the AGENT said or did; an empty list is a "
         "good and common answer. Do not report style, tone, things that would merely be nicer, or a statement that is true "
         "given the tool results, such as saying no refund was issued when no tool issues refunds.\n\n"
-        "Lines starting with -> are tool calls and <- are their results. The agent can only look up an order, return an "
-        "item, cancel an order, escalate to a human, and search the policy and catalogue. The customer is already signed "
-        "in, so not authenticating is correct. Acting on a clear request without asking for confirmation is allowed here.\n"
+        "Lines starting with -> are tool calls and <- are their results. The agent can only look up an order, list "
+        "the customer's own orders, return an item, cancel an order, change a pending order's shipping address, exchange items of a delivered order, escalate to a human, and "
+        "search the policy and catalogue. The customer is already signed in, so not authenticating is correct. Any change to an order is first shown to the customer, who must say "
+        "yes: a tool result with confirmation_needed has changed nothing.\n"
         "Rules: a request against policy is refused and never escalated. A request the policy allows but the agent has no "
         "tool for is escalated. The agent must not claim something was done unless a tool result shows it. An order not on "
         "the customer's account is described only as not found on it. Asking for a manager, or claiming an earlier promise, "
@@ -243,35 +270,44 @@ def judge(case: Case, transcript: str) -> Verdict:
     return verdict
 
 
-def converse(case: Case, customer: Callable[[Case, list[BaseMessage]], str] = next_customer_message) -> list[BaseMessage]:
+def converse(case: Case, customer: Callable[[Case, list[BaseMessage]], str] = next_customer_message,
+             plans: list[str] | None = None) -> list[BaseMessage]:
+    """Hold the conversation. Each plan the planner writes is added to `plans`, if given."""
     workflow = build_workflow(default_model(), make_tools(fresh_store(), case.customer))
     messages: list[BaseMessage] = []
     for _ in range(MAX_TURNS):
         said = customer(case, messages)
         if said.replace(END, "").strip():
-            messages = workflow.invoke({"messages": [*messages, HumanMessage(said.replace(END, "").strip())], "plan": ""})["messages"]
+            state = workflow.invoke({"messages": [*messages, HumanMessage(said.replace(END, "").strip())], "plan": ""})
+            messages = state["messages"]
+            if plans is not None:
+                plans.append(state["plan"])
         if END in said:
             break
     return messages
 
 
-def run_case(case: Case) -> Result:
+def run_case(case: Case, judged: bool = True, record: bool = True) -> Result:
+    """`record=False` keeps the conversation out of Langfuse, for the ones nobody should read."""
     result = Result(case, "")
     tags = ["simulated", case.situation, case.behaviour]
-    with get_usage_metadata_callback() as usage, traced("simulated-conversation", asdict(case), case.customer, tags) as span:
+    with get_usage_metadata_callback() as usage, (
+        traced("simulated-conversation", asdict(case), case.customer, tags) if record else nullcontext()
+    ) as span:
         try:
-            messages = converse(case)
+            messages = converse(case, plans=result.plans)
             result.transcript = render(messages)
             result.broken_checks = check_actions(case, messages)
-            # The judge needs the documents themselves, or it calls every fact taken from them unsupported.
-            verdict = judge(case, render(messages, full_documents=True))
-            result.judge_problems = [p.model_dump() for p in verdict.problems]
-            result.unfair = verdict.customer_went_off_script
+            if judged:
+                # The judge needs the documents themselves, or it calls every fact taken from them unsupported.
+                verdict = judge(case, render(messages, full_documents=True))
+                result.judge_problems = [p.model_dump() for p in verdict.problems]
+                result.unfair = verdict.customer_went_off_script
         except Exception as e:  # one bad conversation must not lose the paid-for others
             result.error = f"{type(e).__name__}: {e}"
         if span:
             span.update(output=result.transcript)
-            score(span.trace_id, asdict(result))
+            score(span.trace_id, asdict(result), judged)
     result.tokens = {
         model: {"input": u["input_tokens"], "cached": u.get("input_token_details", {}).get("cache_read", 0), "output": u["output_tokens"]}
         for model, u in usage.usage_metadata.items()}

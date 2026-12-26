@@ -26,17 +26,16 @@ from customer_support_agent import tracing  # noqa: E402
 ENTRY = re.compile(r"^(CUSTOMER: |AGENT: |  -> |  <- )", re.MULTILINE)
 
 
-def score(trace_id: str, record: dict[str, Any]) -> None:
+def score(trace_id: str, record: dict[str, Any], judged: bool = True) -> None:
     """The results of one conversation (a simulate.Result as a dict) as scores on its trace."""
     from langfuse import get_client
 
-    verdicts = {
-        "code_checks_passed": (not record["broken_checks"], "; ".join(record["broken_checks"])),
+    verdicts = {"code_checks_passed": (not record["broken_checks"], "; ".join(record["broken_checks"]))}
+    if judged:  # otherwise "no problem found" would only mean that nobody looked
         # The judge is not validated yet: a lead to read, not a score to trust.
-        "judge_found_no_problem": (
-            not record["judge_problems"], "; ".join(f"{p['kind']}: {p['explanation']}" for p in record["judge_problems"])),
-        "customer_stayed_on_script": (not record["unfair"], record["unfair"]),
-    }
+        verdicts["judge_found_no_problem"] = (
+            not record["judge_problems"], "; ".join(f"{p['kind']}: {p['explanation']}" for p in record["judge_problems"]))
+        verdicts["customer_stayed_on_script"] = (not record["unfair"], record["unfair"])
     if record["error"]:  # it never finished, so it was never checked
         verdicts = {"finished": (False, record["error"])}
     for name, (good, comment) in verdicts.items():
