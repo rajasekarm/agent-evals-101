@@ -12,6 +12,9 @@ services:
       --artifacts-destination /mlflow/artifacts
     environment:
       MLFLOW_DISABLE_TELEMETRY: "true"
+      # MLflow refuses any other name. The .orb.local one is the link OrbStack shows for the container.
+      MLFLOW_SERVER_ALLOWED_HOSTS: "localhost,localhost:*,127.0.0.1,127.0.0.1:*,mlflow.agent-evals-101.orb.local"
+      MLFLOW_SERVER_CORS_ALLOWED_ORIGINS: "http://mlflow.agent-evals-101.orb.local,https://mlflow.agent-evals-101.orb.local"
     ports:
       - "127.0.0.1:5001:5000" # this Mac only; macOS AirPlay already uses 5000
     volumes:
