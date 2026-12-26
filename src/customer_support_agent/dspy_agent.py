@@ -147,6 +147,9 @@ def answer(
     node = ToolNode(tools)
     react = dspy.ReAct(
         SupportReply.with_instructions(instructions), tools=[_to_dspy_tool(t, node, messages) for t in tools])
+    # Replying is a tool call too, so every round needs one. Without this the model often wrote only its
+    # thought, and DSPy then forced a reply before the model had done anything.
+    react.react.update_config(tool_choice="required")
     history = _to_history(messages[:-1])
     before = len(history.messages)
     # No cache: a repeated eval must ask the model again, not replay its old answers.

@@ -43,12 +43,14 @@ class Scripted(BaseChatModel):
     moves: list[Any]
     submits: bool = False  # DSPy's ReAct replies by calling its own `submit` tool
     seen: list[Any] = []  # what the agent sent, for tests that look
+    options: list[Any] = []  # and how it asked for tool calls
 
     @property
     def _llm_type(self) -> str:
         return "scripted"
 
-    def bind_tools(self, tools: Any, **_: Any) -> "Scripted":  # pyright: ignore[reportIncompatibleMethodOverride]
+    def bind_tools(self, tools: Any, **options: Any) -> "Scripted":  # pyright: ignore[reportIncompatibleMethodOverride]
+        self.options.append(options)
         submits = any(isinstance(t, dict) and t["function"]["name"] == "submit" for t in tools)
         return self.model_copy(update={"submits": submits})
 
@@ -124,6 +126,7 @@ def test_the_next_turn_sees_the_whole_conversation(framework: str) -> None:
                 ("tool", "confirmation_needed"), ("ai", "I need your yes."), ("human", "Yes")]
     if framework == "dspy":
         expected.insert(5, ("tool", "Sent."))  # a reply is a tool call there, so it has a result
+        assert model.options == [{"tool_choice": "required", "parallel_tool_calls": False}]
         assert "Follow the script" in sent[-1][1], "the plan is given with the customer's message"
     assert [t for t, _ in sent] == [t for t, _ in expected]
     assert all(words in text for (_, text), (_, words) in zip(sent, expected))
