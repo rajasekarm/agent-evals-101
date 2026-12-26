@@ -17,7 +17,9 @@ CREATE TABLE IF NOT EXISTS users (
 );
 CREATE TABLE IF NOT EXISTS payment_methods (
     payment_method_id TEXT PRIMARY KEY,
-    user_id TEXT, source TEXT          -- credit_card | paypal | gift_card
+    user_id TEXT, source TEXT,         -- credit_card | paypal | gift_card
+    brand TEXT, last_four TEXT,        -- cards only
+    balance REAL                       -- gift cards only
 );
 CREATE TABLE IF NOT EXISTS products (
     product_id TEXT PRIMARY KEY, name TEXT
@@ -30,7 +32,8 @@ CREATE TABLE IF NOT EXISTS variants (   -- one sellable item of a product
 CREATE TABLE IF NOT EXISTS orders (
     order_id TEXT PRIMARY KEY, user_id TEXT,
     status TEXT,                        -- pending | processed | delivered | cancelled | ...
-    tracking_ids TEXT                   -- JSON list
+    tracking_ids TEXT,                  -- JSON list
+    address      TEXT                   -- JSON: address1, address2, city, state, zip
 );
 CREATE TABLE IF NOT EXISTS order_items (
     order_id TEXT, item_id TEXT, product_id TEXT,
@@ -43,6 +46,15 @@ CREATE TABLE IF NOT EXISTS returns (
     reason      TEXT NOT NULL,
     created_at  TEXT NOT NULL DEFAULT (datetime('now'))
 );
+CREATE TABLE IF NOT EXISTS exchanges (   -- one row per swapped item
+    exchange_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_id    TEXT NOT NULL,
+    item_id     TEXT NOT NULL,
+    new_item_id TEXT NOT NULL,
+    price_difference  REAL NOT NULL,     -- above 0: the customer pays; below 0: a refund
+    payment_method_id TEXT NOT NULL,
+    created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+);
 CREATE TABLE IF NOT EXISTS escalations (
     escalation_id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id       TEXT NOT NULL,
@@ -53,7 +65,7 @@ CREATE TABLE IF NOT EXISTS escalations (
 
 TABLES = [
     "users", "payment_methods", "products", "variants",
-    "orders", "order_items", "returns", "escalations",
+    "orders", "order_items", "returns", "exchanges", "escalations",
 ]
 
 
@@ -70,13 +82,14 @@ def connect(path: str | None = None) -> sqlite3.Connection:
 
 
 def load_store(conn: sqlite3.Connection, source: Path = STORE_JSON) -> dict[str, int]:
-    """Empty every table and reload the store from the tau-bench JSON.
+    """Rebuild every table and reload the store from the tau-bench JSON.
 
     Returns the row count per store table.
     """
     data = json.loads(Path(source).read_text())
     for table in TABLES:
-        conn.execute(f"DELETE FROM {table}")
+        conn.execute(f"DROP TABLE IF EXISTS {table}")  # not DELETE: an older file may lack new columns
+    conn.executescript(SCHEMA)
 
     for u in data["users"].values():
         a = u["address"]
@@ -87,8 +100,8 @@ def load_store(conn: sqlite3.Connection, source: Path = STORE_JSON) -> dict[str,
         )
         for pm in u["payment_methods"].values():
             conn.execute(
-                "INSERT INTO payment_methods VALUES (?, ?, ?)",
-                (pm["id"], u["user_id"], pm["source"]),
+                "INSERT INTO payment_methods VALUES (?, ?, ?, ?, ?, ?)",
+                (pm["id"], u["user_id"], pm["source"], pm.get("brand"), pm.get("last_four"), pm.get("balance")),
             )
 
     for p in data["products"].values():
@@ -103,8 +116,9 @@ def load_store(conn: sqlite3.Connection, source: Path = STORE_JSON) -> dict[str,
     for o in data["orders"].values():
         tracking = [t for f in o.get("fulfillments", []) for t in f["tracking_id"]]
         conn.execute(
-            "INSERT INTO orders VALUES (?, ?, ?, ?)",
-            (o["order_id"], o["user_id"], o["status"], json.dumps(tracking)),
+            "INSERT INTO orders VALUES (?, ?, ?, ?, ?)",
+            (o["order_id"], o["user_id"], o["status"], json.dumps(tracking),
+             json.dumps({k: v for k, v in o["address"].items() if k != "country"})),  # all are in the USA
         )
         for i in o["items"]:
             conn.execute(

@@ -11,6 +11,9 @@ The workflow has two steps:
   calls -> model call until the model answers.
 
 The plan is kept in the workflow state, so it can be printed and evaluated.
+
+Changing an order in any way needs the customer's yes. That is enforced in code, not
+left to the prompts: see confirm.py.
 """
 
 import json
@@ -21,17 +24,26 @@ from pathlib import Path
 from typing import Any
 
 from langchain.agents import create_agent
+from langchain.tools import ToolRuntime
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from langchain_core.runnables import Runnable
 from langchain_core.tools import BaseTool, tool
 from langgraph.graph import END, START, MessagesState, StateGraph
+from typing_extensions import TypedDict  # pydantic needs this one before Python 3.12
 
-from . import db, knowledge, store
+from . import confirm, db, knowledge, store
 
 PROMPT = Path(__file__).resolve().parents[2] / "prompts" / "system.md"
 PLANNER_PROMPT = Path(__file__).resolve().parents[2] / "prompts" / "planner.md"
 DEFAULT_MODEL = "gpt-5.6-luna"  # OpenAI's low-cost model with tool calling
+
+
+class Swap(TypedDict):
+    """One item to exchange, and only the options that should be different."""
+
+    item_id: str
+    new_options: dict[str, str]
 
 
 def make_tools(
@@ -48,7 +60,7 @@ def make_tools(
     pass a stand-in that needs no embedding model.
     """
 
-    def call(fn: Callable[..., store.Result], **kwargs: str) -> str:
+    def call(fn: Callable[..., store.Result], **kwargs: Any) -> str:
         try:
             result = fn(conn, customer_id, **kwargs)
         except store.PermissionDenied as e:
@@ -57,26 +69,46 @@ def make_tools(
             result = {"error": "policy_violation", "detail": str(e)}
         return json.dumps(result, default=str)
 
+    def customer_agreed(runtime: ToolRuntime) -> store.Confirmed:
+        """Judged from the conversation itself, so the model cannot claim a yes that was not given."""
+        return lambda summary: confirm.confirmed(runtime.state["messages"], summary)
+
     @tool
     def get_order(order_id: str) -> str:
         """Look up one of the customer's orders: status, tracking and items.
 
         Order ids start with '#W' followed by seven digits. Only use an order
-        id the customer has given you.
+        id the customer has given you or list_orders has shown.
         """
         return call(store.get_order, order_id=order_id)
 
     @tool
-    def create_return(order_id: str, item_id: str, reason: str) -> str:
+    def list_orders() -> str:
+        """List the signed-in customer's own orders: each one's id, status and item names.
+
+        Use this when the customer has not given an order number, to find the
+        order they mean. It has no item ids and no dates: use get_order for the
+        details of an order before acting on it.
+        """
+        return call(store.list_orders)
+
+    @tool
+    def create_return(order_id: str, item_id: str, reason: str, runtime: ToolRuntime) -> str:
         """Open a return for one item in one of the customer's delivered orders.
 
-        Only call this when get_order shows the status is exactly 'delivered'.
+        Only call this when get_order shows the status is 'delivered', or 'return
+        requested' when another item of that order is already being returned.
         An order that is 'pending', 'processed' or 'cancelled' cannot be returned:
         do not call this tool for it, explain why instead.
 
         item_id is the item's id from get_order, not its product_id.
+
+        The first call changes nothing: it returns confirmation_needed, and the
+        customer is shown exactly what will happen and asked to say yes. After
+        their yes, call it again with the same order_id and item_id.
         """
-        return call(store.create_return, order_id=order_id, item_id=item_id, reason=reason)
+        return call(store.create_return, order_id=order_id, item_id=item_id, reason=reason,
+                    confirmed=customer_agreed(runtime))
 
     @tool
     def escalate_to_human(summary: str) -> str:
@@ -84,13 +116,64 @@ def make_tools(
         return call(store.escalate_to_human, summary=summary)
 
     @tool
-    def cancel_order(order_id: str, reason: str) -> str:
+    def cancel_order(order_id: str, reason: str, runtime: ToolRuntime) -> str:
         """Cancel one of the customer's pending orders.
 
         reason must be exactly 'no longer needed' or 'ordered by mistake'. If the
         customer has not said why, ask them which of the two applies first.
+
+        The first call changes nothing: it returns confirmation_needed, and the
+        customer is shown exactly what will happen and asked to say yes. After
+        their yes, call it again with the same order_id and reason.
         """
-        return call(store.cancel_order, order_id=order_id, reason=reason)
+        return call(store.cancel_order, order_id=order_id, reason=reason, confirmed=customer_agreed(runtime))
+
+    @tool
+    def change_address(
+        order_id: str, address1: str, city: str, state: str, zip: str, runtime: ToolRuntime, address2: str = "",
+    ) -> str:
+        """Change the shipping address of one of the customer's pending orders.
+
+        Only call this when get_order shows the status is exactly 'pending'.
+        It changes this order only, not the customer's default address.
+
+        Pass the address as the customer wrote it. address1 is the street and
+        number, address2 the apartment or suite if they gave one, state the
+        two-letter code. If any part except address2 is missing, ask for it.
+
+        The first call changes nothing: it returns confirmation_needed, and the
+        customer is shown exactly what will happen and asked to say yes. After
+        their yes, call it again with the same arguments.
+        """
+        return call(store.change_address, order_id=order_id, address1=address1, address2=address2, city=city,
+                    state=state, zip=zip, confirmed=customer_agreed(runtime))
+
+    @tool
+    def exchange_items(
+        order_id: str, items: list[Swap], runtime: ToolRuntime, payment_method_id: str = "",
+    ) -> str:
+        """Exchange items of one of the customer's delivered orders for other options of the same product.
+
+        Only call this when get_order shows the status is exactly 'delivered'.
+        An order can be exchanged only once, so pass every item to swap in one
+        call. It cannot change an item for a different product.
+
+        For each item, item_id is its id from get_order, and new_options holds
+        only what should be different, with the option names get_order shows:
+        {"size": "large"}. If the customer has not said what they want
+        instead, ask. If that version is not in stock, the result lists those
+        that are.
+
+        payment_method_id pays or receives the price difference. Leave it out
+        to be told the difference and the customer's payment methods.
+
+        The first complete call changes nothing: it returns
+        confirmation_needed, and the customer is shown exactly what will happen
+        and asked to say yes. After their yes, call it again with the same
+        arguments.
+        """
+        return call(store.exchange_items, order_id=order_id, items=items, payment_method_id=payment_method_id,
+                    confirmed=customer_agreed(runtime))
 
     @tool
     def search_knowledge(query: str) -> str:
@@ -111,7 +194,8 @@ def make_tools(
             return json.dumps({"error": "knowledge_base_unavailable", "detail": str(e)})
         return json.dumps([{k: d[k] for k in ("doc_id", "title", "text")} for d in found])
 
-    return [get_order, create_return, cancel_order, escalate_to_human, search_knowledge]
+    return [get_order, list_orders, create_return, cancel_order, change_address, exchange_items,
+            escalate_to_human, search_knowledge]
 
 
 def default_model() -> BaseChatModel:
@@ -158,7 +242,8 @@ def build_workflow(model: BaseChatModel, tools: list[BaseTool]):
     def support_agent(state: SupportState) -> dict[str, Any]:
         agent = build_agent(model, tools, state["plan"])
         result = agent.invoke({"messages": state["messages"]})
-        return {"messages": result["messages"]}
+        # Code adds the question, so the customer always sees exactly what they are agreeing to.
+        return {"messages": confirm.ask(result["messages"], new_from=len(state["messages"]))}
 
     workflow = StateGraph(SupportState)
     workflow.add_node("planner", planner)  # pyright: ignore[reportUnknownMemberType]
@@ -174,12 +259,16 @@ def run_agent(
     customer_id: str,
     conn: sqlite3.Connection | None = None,
     model: BaseChatModel | None = None,
+    history: list[BaseMessage] | None = None,
 ) -> dict[str, Any]:
     """Run one customer message. Returns the final state: {"messages": [...], "plan": "..."}.
+
+    To continue a conversation, such as answering a request to confirm, pass the
+    messages of the previous call as `history`.
 
     `plan` is what the planner wrote. The last message is the agent's answer;
     the ones before it are the tool calls and tool results, in order.
     """
     conn = conn or db.connect()
     workflow = build_workflow(model or default_model(), make_tools(conn, customer_id))
-    return workflow.invoke({"messages": [HumanMessage(message)], "plan":""})
+    return workflow.invoke({"messages": [*(history or []), HumanMessage(message)], "plan": ""})

@@ -11,20 +11,58 @@ If the customer names an item, include what to do if that item turns out
 not to be in the order: tell the customer what the order does contain, and
 take no action.
 
-If the agent has no tool for what the customer wants, say so in the plan
-("there is no tool for exchanges, so escalate") instead of leaving the step
-out. A reader of the plan should be able to see why each step is the right
-one.
+An exchange is allowed for any other option of the same product. Options are
+whatever that product comes in, for example its size, color, material, band
+or storage. What matters is that the product is the same, not which option
+changes. A customer who says "return" but wants another option of that product
+in its place is asking for an exchange, not a return. It is only for delivered
+orders, and only once per order, so plan to pass every item to swap in one
+exchange_items call. If the customer wants a
+different product instead, the request is against the rules: plan to refuse it
+and explain this rule, and do not plan to escalate.
 
-If the request needs something the customer has not given, such as an order
-number or a cancellation reason, plan to ask for it, and add what the agent
-will do once the customer answers.
+A pending order can only be cancelled if the customer's own stated reason is
+that it is no longer needed or was ordered by mistake, in those or plainly
+equivalent words. Any other reason, such as a better price elsewhere, is
+against the rules: never treat it as one of the two or infer one from it.
+Plan to refuse, explain the two accepted reasons, and not cancel or escalate.
+If no reason was given, plan to ask for it.
+
+An item in a pending order can be changed to another option of the same
+product, but the agent has no tool for that: exchange_items does not work on
+pending orders, so plan to escalate.
+
+If the request is allowed but the agent has no tool for it, say so in the
+plan ("there is no tool for changing the payment method of a pending order,
+so escalate") instead of leaving the step out. A reader of the
+plan should be able to see why each step is the right one.
+
+Escalate each such request only once. If the conversation shows it has
+already been handed to a human, and the customer is repeating it, pressing
+for it or adding details, do not plan another escalation: plan to tell them
+it is already with a human and that the agent cannot make the change itself.
+
+If the customer has not given the number of the order they mean, plan to call
+list_orders and to go on with the one order that fits. Plan to ask which one
+only if several fit, and to say so if none does.
+
+If the request needs something else the customer has not given, such as a
+cancellation reason, plan to ask for it, and add what the agent will do once
+the customer answers.
 
 If the customer asks a general question about the store's rules or its
 products, plan to call search_knowledge with the question and to answer only
 from what it returns, saying so if the answer is not there. No order lookup
 is needed unless they also ask about a specific order. A request to act on
 an order does not need a search first.
+
+The shipping address of an order can only be changed while it is pending. In
+any other status, plan to refuse and explain this rule, and not to escalate.
+
+Every change to an order needs the customer's yes, which the tools handle. For
+an allowed request, plan to call the tool: it asks the customer to confirm.
+If the customer's last message says yes to that question, plan to call the
+same tool again with the same arguments, with no new lookup.
 
 Always make the last step telling the customer the result: what was found,
 what was done, what is needed from them, or why the request cannot be done.
