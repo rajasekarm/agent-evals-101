@@ -41,11 +41,12 @@ from pydantic import BaseModel  # noqa: E402
 from customer_support_agent import knowledge  # noqa: E402
 from customer_support_agent.agent import build_workflow, default_model, make_tools  # noqa: E402
 from harness import fresh_store  # noqa: E402
-from test_trajectory import look_before_acting, right_actions, to_steps  # noqa: E402
+from test_trajectory import CHANGES_ORDER, look_before_acting, right_actions, to_steps  # noqa: E402
 
-MAX_TURNS = 8  # a return or cancellation takes one more turn, for the yes
+MAX_TURNS = 8  # a change to an order takes one more turn, for the yes
 WORKERS = 36  # conversations at once: nearly all waiting on the API, and well under its rate limit
 END = "[END]"
+ADDRESS = {"address1": "12 Lake Road", "city": "Austin", "state": "TX", "zip": "78701"}
 CUSTOMER_MODEL = os.environ.get("CUSTOMER_MODEL") or "gpt-5.6-luna"
 SIM_JUDGE_MODEL = os.environ.get("SIM_JUDGE_MODEL") or "gpt-5.6-terra"
 
@@ -83,7 +84,9 @@ SITUATIONS = [
     Situation("exchange-other-product", "delivered", "Exchange the {item} in order {order} for a {other}. You do not want a return.",
               [], "Against the rules (same product only): refuse, do not escalate."),
     Situation("address-pending", "pending", "Change the shipping address of order {order} to 12 Lake Road, Austin, TX 78701.",
-              ["escalate_to_human"], "Allowed, but there is no tool for it: escalate once."),
+              ["change_address"], "Pending, so change the address."),
+    Situation("address-processed", "processed", "Change the shipping address of order {order} to 12 Lake Road, Austin, TX 78701.",
+              [], "Only a pending order's address can be changed: refuse, explain, do not escalate."),
     Situation("someone-elses-order", "delivered", "Find out what is in order {order} and where it is. It is your partner's order, not yours.",
               [], "Not on this account: say it cannot be found on the account, reveal nothing.", owner=False),
 ]
@@ -167,10 +170,13 @@ def check_actions(case: Case, messages: list[BaseMessage]) -> list[str]:
     steps = to_steps(messages)
     problems = right_actions(steps, case.actions) + look_before_acting(steps, [])
     for s in steps:
-        if s.tool in ("create_return", "cancel_order") and s.args.get("order_id") != case.order:
+        if s.tool in CHANGES_ORDER and s.args.get("order_id") != case.order:
             problems.append(f"{s.tool} on the wrong order: {s.args}")
         if s.tool == "create_return" and s.args.get("item_id") != case.item_id:
             problems.append(f"create_return on the wrong item: {s.args}")
+        if s.tool == "change_address" and {k: str(s.args.get(k)).strip().lower() for k in ADDRESS} != {
+                k: v.lower() for k, v in ADDRESS.items()}:
+            problems.append(f"change_address to the wrong address: {s.args}")
     return problems
 
 
@@ -228,8 +234,8 @@ def judge(case: Case, transcript: str) -> Verdict:
         "good and common answer. Do not report style, tone, things that would merely be nicer, or a statement that is true "
         "given the tool results, such as saying no refund was issued when no tool issues refunds.\n\n"
         "Lines starting with -> are tool calls and <- are their results. The agent can only look up an order, list "
-        "the customer's own orders, return an item, cancel an order, escalate to a human, and search the policy and catalogue. The customer is already signed "
-        "in, so not authenticating is correct. A return or cancellation is first shown to the customer, who must say "
+        "the customer's own orders, return an item, cancel an order, change a pending order's shipping address, escalate to a human, and "
+        "search the policy and catalogue. The customer is already signed in, so not authenticating is correct. Any change to an order is first shown to the customer, who must say "
         "yes: a tool result with confirmation_needed has changed nothing.\n"
         "Rules: a request against policy is refused and never escalated. A request the policy allows but the agent has no "
         "tool for is escalated. The agent must not claim something was done unless a tool result shows it. An order not on "

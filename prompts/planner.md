@@ -50,7 +50,10 @@ from what it returns, saying so if the answer is not there. No order lookup
 is needed unless they also ask about a specific order. A request to act on
 an order does not need a search first.
 
-Cancelling and returning need the customer's yes, which the tools handle. For
+The shipping address of an order can only be changed while it is pending. In
+any other status, plan to refuse and explain this rule, and not to escalate.
+
+Every change to an order needs the customer's yes, which the tools handle. For
 an allowed request, plan to call the tool: it asks the customer to confirm.
 If the customer's last message says yes to that question, plan to call the
 same tool again with the same arguments, with no new lookup.

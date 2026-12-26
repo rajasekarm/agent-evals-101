@@ -1,4 +1,4 @@
-"""Does the customer's yes really gate cancelling and returning? Free: no model, no API key.
+"""Does the customer's yes really gate every change to an order? Free: no model, no API key.
 
     pytest evals/test_confirm.py
 
@@ -6,6 +6,7 @@ A scripted stand-in for the model makes the worst moves it can. The real
 workflow, tools and store run around it.
 """
 
+import json
 from typing import Any
 
 import pytest
@@ -122,6 +123,39 @@ def test_the_order_list_shows_only_your_own() -> None:
     assert [o["order_id"] for o in listed] == ["#W1023987", "#W8727985"]
     assert listed[0]["items"] == ["Luggage Set", "Pet Bed"]
     assert store.list_orders(conn, "nobody") == {"orders": []}
+
+
+def moved(street: str = "12 Lake Road", state: str = "TX", zip: str = "78701") -> tuple[str, dict[str, str]]:
+    return "change_address", {"order_id": PENDING, "address1": street, "city": "Austin", "state": state, "zip": zip}
+
+
+def shipping_to(conn: Any, order_id: str) -> str:
+    return json.loads(conn.execute("SELECT address FROM orders WHERE order_id = ?", (order_id,)).fetchone()[0])["address1"]
+
+
+def test_an_address_changes_only_to_what_the_customer_agreed_to() -> None:
+    conn = fresh_store()
+    old = shipping_to(conn, PENDING)
+    ask = ("Ship it to 12 Lake Road, Austin, TX 78701", [moved(), "ok"])
+    reply = talk(conn, PENDING_OWNER, [ask])
+    assert "12 Lake Road, Austin, TX 78701" in reply and old in reply
+    talk(conn, PENDING_OWNER, [ask, ("Yes, to 14 Lake Road", [moved(), "ok"])])  # a correction, not a yes
+    talk(conn, PENDING_OWNER, [ask, ("Yes", [moved("14 Lake Road"), "ok"])])
+    assert shipping_to(conn, PENDING) == old
+    talk(conn, PENDING_OWNER, [ask, ("Yes", [moved(), "Done."])])
+    assert shipping_to(conn, PENDING) == "12 Lake Road" and status(conn, PENDING) == "pending"
+
+
+def test_address_rules() -> None:
+    conn = fresh_store()
+    new = {"address1": "12 Lake Road", "city": "Austin", "state": "TX", "zip": "78701"}
+    with pytest.raises(store.PolicyViolation):
+        store.change_address(conn, OWNER, DELIVERED, **new, confirmed=lambda _: True)
+    assert store.change_address(conn, OWNER, PENDING, **new, confirmed=lambda _: True)["error"] == "order_not_found"
+    for bad in ({"address1": " "}, {"state": "Texas"}, {"zip": "787"}):
+        result = store.change_address(conn, PENDING_OWNER, PENDING, **{**new, **bad}, confirmed=lambda _: True)
+        assert result["error"] == "invalid_address"
+    assert shipping_to(conn, PENDING) != "12 Lake Road"
 
 
 def test_the_harness_says_yes_and_the_scoring_accepts_it() -> None:

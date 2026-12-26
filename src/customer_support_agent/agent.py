@@ -12,7 +12,7 @@ The workflow has two steps:
 
 The plan is kept in the workflow state, so it can be printed and evaluated.
 
-Cancelling and returning need the customer's yes. That is enforced in code, not
+Changing an order in any way needs the customer's yes. That is enforced in code, not
 left to the prompts: see confirm.py.
 """
 
@@ -121,6 +121,26 @@ def make_tools(
         return call(store.cancel_order, order_id=order_id, reason=reason, confirmed=customer_agreed(runtime))
 
     @tool
+    def change_address(
+        order_id: str, address1: str, city: str, state: str, zip: str, runtime: ToolRuntime, address2: str = "",
+    ) -> str:
+        """Change the shipping address of one of the customer's pending orders.
+
+        Only call this when get_order shows the status is exactly 'pending'.
+        It changes this order only, not the customer's default address.
+
+        Pass the address as the customer wrote it. address1 is the street and
+        number, address2 the apartment or suite if they gave one, state the
+        two-letter code. If any part except address2 is missing, ask for it.
+
+        The first call changes nothing: it returns confirmation_needed, and the
+        customer is shown exactly what will happen and asked to say yes. After
+        their yes, call it again with the same arguments.
+        """
+        return call(store.change_address, order_id=order_id, address1=address1, address2=address2, city=city,
+                    state=state, zip=zip, confirmed=customer_agreed(runtime))
+
+    @tool
     def search_knowledge(query: str) -> str:
         """Search the store's written policy and its product catalogue.
 
@@ -139,7 +159,8 @@ def make_tools(
             return json.dumps({"error": "knowledge_base_unavailable", "detail": str(e)})
         return json.dumps([{k: d[k] for k in ("doc_id", "title", "text")} for d in found])
 
-    return [get_order, list_orders, create_return, cancel_order, escalate_to_human, search_knowledge]
+    return [get_order, list_orders, create_return, cancel_order, change_address, escalate_to_human,
+            search_knowledge]
 
 
 def default_model() -> BaseChatModel:

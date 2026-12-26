@@ -6,20 +6,21 @@ It is a customer-support agent for an online store. A customer writes one
 message in plain language, and the agent replies after looking things up or
 taking an action with its tools.
 
-It does six things:
+It does seven things:
 
 1. **Answers order questions.** "Where is my order #W2611340?" It looks the
    order up and answers from the real record: status, tracking IDs and items.
 2. **Lists the customer's own orders**, to find the one they mean.
 3. **Opens a return** for one item in a delivered order.
 4. **Cancels a pending order.**
-5. **Hands off to a human** when a request is outside what it is allowed to do.
-6. **Answers questions about the store's rules and products** by searching a
+5. **Changes the shipping address** of a pending order.
+6. **Hands off to a human** when a request is outside what it is allowed to do.
+7. **Answers questions about the store's rules and products** by searching a
    knowledge base and answering only from what it finds.
 
 It does not do the rest of what the store's policy allows: exchanges,
-changing the items, address or payment method on a pending order, or changing
-a customer's default address. It escalates those. It also does not verify who
+changing the items or payment method on a pending order, or changing a
+customer's default address. It escalates those. It also does not verify who
 the customer is; the caller passes in the customer's ID.
 
 Each request runs in two steps: a planner writes a short numbered plan, then
@@ -37,6 +38,7 @@ no UI and no HTTP server. You call it from the terminal with
 | `list_orders` | none | the customer's own orders: ID, status and item names | never |
 | `create_return` | `order_id`, `item_id`, `reason` | first `confirmation_needed`; after the customer's yes, `return_id`, and the order becomes `return requested` | the order is not the customer's, was not delivered, does not contain the item, or the item is already being returned |
 | `cancel_order` | `order_id`, `reason` | first `confirmation_needed`; after the customer's yes, the order becomes `cancelled` | the order is not the customer's, is not `pending`, or the reason is not allowed |
+| `change_address` | `order_id`, `address1`, `address2`, `city`, `state`, `zip` | first `confirmation_needed`; after the customer's yes, the new address; the order stays `pending` | the order is not the customer's, is not `pending`, or the address is incomplete or not in the US |
 | `escalate_to_human` | `summary` | `escalation_id` | never |
 | `search_knowledge` | `query` | the 5 best-matching policy or product documents | never |
 
@@ -68,7 +70,7 @@ licence). The original files are in `data/tau_retail/`, and
 | `payment_methods` | 695 | a customer's card, PayPal account or gift card |
 | `products` | 50 | a product type, such as "T-Shirt" |
 | `variants` | 591 | one sellable item of a product: its options, price and availability |
-| `orders` | 1,000 | an order: its customer, status and tracking IDs |
+| `orders` | 1,000 | an order: its customer, status, tracking IDs and shipping address |
 | `order_items` | 2,978 | one item in an order |
 
 Two more tables are written by the agent: `returns` and `escalations`.
@@ -105,13 +107,15 @@ Enforced in tool code, so they hold whatever the model says:
 3. A returned item must be in that order.
 4. Only a `pending` order can be cancelled.
 5. A cancellation reason must be "no longer needed" or "ordered by mistake".
-6. Nothing is cancelled or returned until the customer has been shown exactly
+6. Only a `pending` order's address can be changed. The policy does not limit
+   how often, and every address in the data is in the US, so others are refused.
+7. No order is changed until the customer has been shown exactly
    what will change and has answered with a plain yes (`confirm.py`). An unclear
    yes, such as "yes, but only the lamp", counts as a no and is asked again.
 
 Given to the model in the system prompt:
 
-7. Look the order up before answering. Never guess a status or an item.
-8. When a tool refuses, tell the customer what cannot be done and why, and
+8. Look the order up before answering. Never guess a status or an item.
+9. When a tool refuses, tell the customer what cannot be done and why, and
    do not try again.
-9. Escalate to a human for anything allowed that it has no tool for.
+10. Escalate to a human for anything allowed that it has no tool for.

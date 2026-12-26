@@ -7,12 +7,13 @@ Two kinds of refusal:
 - PermissionDenied: the customer is acting on something that is not theirs.
 - PolicyViolation:  the request breaks a store rule (data/tau_retail/policy.md).
 
-create_return and cancel_order also need the customer's yes. They check every
+The tools that change an order also need the customer's yes. They check every
 rule first, then ask `confirmed` whether the customer has agreed to the summary
 of what will change. Unless it says so, they change nothing (see confirm.py).
 """
 
 import json
+import re
 import sqlite3
 from collections.abc import Callable
 from typing import Any
@@ -155,6 +156,56 @@ def cancel_order(
     conn.execute("UPDATE orders SET status = 'cancelled' WHERE order_id = ?", (order_id,))
     conn.commit()
     return {"order_id": order_id, "order_status": "cancelled", "reason": reason}
+
+
+def _one_line(address: Result) -> str:
+    street = ", ".join(p for p in (address["address1"], address["address2"]) if p)
+    return f"{street}, {address['city']}, {address['state']} {address['zip']}"
+
+
+def change_address(
+    conn: sqlite3.Connection,
+    customer_id: str,
+    order_id: str,
+    address1: str,
+    city: str,
+    state: str,
+    zip: str,
+    address2: str = "",
+    confirmed: Confirmed = _never,
+) -> Result:
+    """Change where an order is shipped. Policy: only pending orders, which stay pending.
+
+    The policy allows one change of items per order. It sets no such limit for
+    the address, so a customer can correct a typo.
+    """
+    order = get_order(conn, customer_id, order_id)  # ownership check
+    if "error" in order:
+        return order
+    if order["status"] != "pending":
+        raise PolicyViolation(
+            f"order {order_id} is '{order['status']}'; the address can only be changed on pending orders"
+        )
+    new = {
+        "address1": address1.strip(), "address2": address2.strip(),
+        "city": city.strip(), "state": state.strip().upper(), "zip": zip.strip(),
+    }
+    if not (new["address1"] and new["city"] and re.fullmatch("[A-Z]{2}", new["state"])
+            and re.fullmatch(r"\d{5}(-\d{4})?", new["zip"])):
+        return {
+            "error": "invalid_address",
+            "detail": "A US address is needed: street, city, two-letter state and zip code. Ask for what is missing.",
+        }
+    old = json.loads(conn.execute("SELECT address FROM orders WHERE order_id = ?", (order_id,)).fetchone()[0])
+    if new == old:
+        return {"error": "address_unchanged", "detail": "The order is already going to this address."}
+    summary = f"Ship order {order_id} to {_one_line(new)} instead of {_one_line(old)}."
+    if not confirmed(summary):
+        return {"confirmation_needed": summary}
+
+    conn.execute("UPDATE orders SET address = ? WHERE order_id = ?", (json.dumps(new), order_id))
+    conn.commit()
+    return {"order_id": order_id, "order_status": "pending", "shipping_address": _one_line(new)}
 
 
 def escalate_to_human(conn: sqlite3.Connection, customer_id: str, summary: str) -> Result:

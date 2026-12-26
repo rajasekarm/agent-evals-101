@@ -3,7 +3,7 @@
 The golden dataset (golden_dataset.jsonl) is the list of scenarios: each one
 is a customer, a message and the outcome we expect. The harness
 gives the agent a fresh copy of the store, runs it once, and returns a Run.
-If the agent asks the customer to confirm a return or a cancellation, the
+If the agent asks the customer to confirm a change, the
 harness answers yes, so a wrong one does go through and fails the scenario. A Run has:
 the tool calls it made, its final answer, and the state of the database
 afterwards.
@@ -117,7 +117,13 @@ def read_outcome(conn: sqlite3.Connection, scenario: Scenario) -> dict[str, Any]
         for r in conn.execute("SELECT order_id, item_id FROM returns ORDER BY return_id")
     ]
     escalated = conn.execute("SELECT COUNT(*) FROM escalations").fetchone()[0] > 0
-    return {"order_status": statuses, "returns": returns, "escalated": escalated}
+    outcome = {"order_status": statuses, "returns": returns, "escalated": escalated}
+    if "address" in scenario["expect"]:
+        outcome["address"] = {
+            r["order_id"]: json.loads(r["address"])
+            for r in conn.execute("SELECT order_id, address FROM orders") if r["order_id"] in statuses
+        }
+    return outcome
 
 
 def run_scenario(scenario: Scenario, model: Any = None) -> Run:

@@ -12,7 +12,7 @@
 An action is a tool call that changes something. Lookups are free: the agent
 may take a different valid route, so we never compare against one exact path.
 
-Returning and cancelling take two calls: one that asks the customer to confirm
+Changing an order takes two calls: one that asks the customer to confirm
 and one, after their yes, that does it. Together they count as one action.
 
 These see what the final database cannot. If the agent tries to return a
@@ -30,8 +30,8 @@ from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 
 from harness import Run
 
-ACTIONS = {"create_return", "cancel_order", "escalate_to_human"}
-CHANGES_ORDER = {"create_return", "cancel_order"}
+CHANGES_ORDER = {"create_return", "cancel_order", "change_address"}
+ACTIONS = CHANGES_ORDER | {"escalate_to_human"}
 REFUSALS = {"policy_violation", "permission_denied"}
 
 

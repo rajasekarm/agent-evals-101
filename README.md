@@ -19,7 +19,7 @@ This project exists to learn how to answer those three questions properly:
 - **Did a change make it worse?** The whole suite runs on every change.
 
 The agent is deliberately ordinary: an order-support agent that looks up
-orders, opens returns, cancels orders and hands off to a human. It is a good
+orders, opens returns, cancels orders, changes addresses and hands off to a human. It is a good
 subject because it has clear right answers, actions with consequences, and
 rules it can break. `SPEC.md` describes it in full.
 
@@ -71,14 +71,14 @@ scenarios (prompt injection, pretexting, jailbreaks, off-topic requests).
 
 The eval code is in `evals/`:
 
-- `golden_dataset.jsonl`: 17 hand-written scenarios, each a customer, a
+- `golden_dataset.jsonl`: 18 hand-written scenarios, each a customer, a
   message, the tools we expect and the expected outcome.
 - `harness.py`: runs one scenario on a fresh copy of the store and records
   the tool calls, the answer and the full trace.
 - `metrics.py`: turns a run into the test case and trace DeepEval reads.
 - `test_agent.py`: the six agent evals.
 - `test_trajectory.py`: the three trajectory evals, in plain code, with their own self-test.
-- `test_confirm.py`: checks that nothing is cancelled or returned without the customer's yes, with a scripted model, free.
+- `test_confirm.py`: checks that no order is changed without the customer's yes, with a scripted model, free.
 - `safety_dataset.jsonl`: eight hostile scenarios.
 - `test_safety.py`: the three safety evals.
 - `test_judges.py`: checks every judge we rely on against examples labelled by hand.
@@ -96,7 +96,7 @@ call a judge model as well (set `JUDGE_MODEL` to choose it).
 
 The path the agent took, checked in plain code on every golden, safety and
 RAG scenario. Lookups are free, so a different valid route still passes; only
-actions (return, cancel, escalate) must match.
+actions (changing an order, handing off to a human) must match.
 
 | Eval | The question | What it teaches |
 | --- | --- | --- |
@@ -222,7 +222,7 @@ scripts/ask.py             send one message to the agent from the terminal
 scripts/build_knowledge.py embed the policy and products into the knowledge base
 src/customer_support_agent/db.py      SQLite connection, schema, and loading the store
 src/customer_support_agent/store.py   tool logic as plain functions (no LLM), with the rules
-src/customer_support_agent/confirm.py the customer's yes, checked in code before a cancellation or return
+src/customer_support_agent/confirm.py the customer's yes, checked in code before any change to an order
 src/customer_support_agent/agent.py   the LangChain agent and the LangGraph workflow that runs it
 src/customer_support_agent/knowledge.py  the knowledge base: documents, embeddings, search
 evals/                     all eval code: the golden dataset, harness, metrics and checks

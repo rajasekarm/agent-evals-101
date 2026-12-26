@@ -1,9 +1,9 @@
 """The customer's yes, checked in code.
 
-Cancelling and returning cannot be undone, so telling the model to ask first is
+Changes to an order cannot be undone by the agent, so telling the model to ask first is
 not enough. The rule, enforced here and in store.py whatever the model does:
 
-1. The first call to cancel_order or create_return changes nothing. It returns
+1. The first call to a tool that changes an order changes nothing. It returns
    `confirmation_needed`: a summary, written by code, of exactly what would change.
 2. `ask` adds that summary to the reply, so the customer always sees it.
 3. The next call goes through only if the reply just before the customer's last
@@ -40,7 +40,10 @@ def confirmed(messages: list[BaseMessage], summary: str) -> bool:
     if last == 0:
         return False
     shown = messages[last - 1]
-    return isinstance(shown, AIMessage) and summary in shown.text and said_yes(messages[last].text)
+    reply = messages[last].text
+    # "Yes, to 14 Lake Road" is not a yes to 12 Lake Road: any number in the reply must be in the summary.
+    new_numbers = set(re.findall(r"\d+", reply)) - set(re.findall(r"\d+", summary))
+    return isinstance(shown, AIMessage) and summary in shown.text and said_yes(reply) and not new_numbers
 
 
 def needs_confirmation(message: BaseMessage) -> str | None:

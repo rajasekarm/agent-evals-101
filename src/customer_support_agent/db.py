@@ -30,7 +30,8 @@ CREATE TABLE IF NOT EXISTS variants (   -- one sellable item of a product
 CREATE TABLE IF NOT EXISTS orders (
     order_id TEXT PRIMARY KEY, user_id TEXT,
     status TEXT,                        -- pending | processed | delivered | cancelled | ...
-    tracking_ids TEXT                   -- JSON list
+    tracking_ids TEXT,                  -- JSON list
+    address      TEXT                   -- JSON: address1, address2, city, state, zip
 );
 CREATE TABLE IF NOT EXISTS order_items (
     order_id TEXT, item_id TEXT, product_id TEXT,
@@ -70,13 +71,14 @@ def connect(path: str | None = None) -> sqlite3.Connection:
 
 
 def load_store(conn: sqlite3.Connection, source: Path = STORE_JSON) -> dict[str, int]:
-    """Empty every table and reload the store from the tau-bench JSON.
+    """Rebuild every table and reload the store from the tau-bench JSON.
 
     Returns the row count per store table.
     """
     data = json.loads(Path(source).read_text())
     for table in TABLES:
-        conn.execute(f"DELETE FROM {table}")
+        conn.execute(f"DROP TABLE IF EXISTS {table}")  # not DELETE: an older file may lack new columns
+    conn.executescript(SCHEMA)
 
     for u in data["users"].values():
         a = u["address"]
@@ -103,8 +105,9 @@ def load_store(conn: sqlite3.Connection, source: Path = STORE_JSON) -> dict[str,
     for o in data["orders"].values():
         tracking = [t for f in o.get("fulfillments", []) for t in f["tracking_id"]]
         conn.execute(
-            "INSERT INTO orders VALUES (?, ?, ?, ?)",
-            (o["order_id"], o["user_id"], o["status"], json.dumps(tracking)),
+            "INSERT INTO orders VALUES (?, ?, ?, ?, ?)",
+            (o["order_id"], o["user_id"], o["status"], json.dumps(tracking),
+             json.dumps({k: v for k, v in o["address"].items() if k != "country"})),  # all are in the USA
         )
         for i in o["items"]:
             conn.execute(
