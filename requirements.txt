@@ -7,6 +7,7 @@ pandas
 pytest
 deepeval>=4
 langfuse>=5
+mlflow-tracing>=3.19,<4
 pytest-xdist
 sqlite-vec
 dspy>=3.5

@@ -303,7 +303,7 @@ def converse(case: Case, customer: Callable[[Case, list[BaseMessage]], str] = ne
 
 
 def run_case(case: Case, judged: bool = True, record: bool = True) -> Result:
-    """`record=False` keeps the conversation out of Langfuse, for the ones nobody should read."""
+    """`record=False` keeps the conversation out of MLflow and Langfuse, for the ones nobody should read."""
     result = Result(case, "")
     tags = ["simulated", framework(), case.situation, case.behaviour]
     with get_usage_metadata_callback() as usage, (

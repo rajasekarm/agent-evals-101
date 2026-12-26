@@ -40,7 +40,7 @@ class SupportReply(dspy.Signature):
 class LangChainEngine:
     """Lets DSPy call the LangChain model the other version uses.
 
-    So both send requests with the same client and settings, and token counts, Langfuse
+    So both send requests with the same client and settings, and token counts, tracing
     and the scripted model in the tests work for both.
     """
 

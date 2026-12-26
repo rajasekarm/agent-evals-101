@@ -33,7 +33,7 @@ def framework(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -
     """Every test here must pass for both versions of the agent."""
     monkeypatch.setenv("AGENT_FRAMEWORK", request.param)
     # These conversations are made up, so they must not appear among the real ones.
-    monkeypatch.delenv("LANGFUSE_PUBLIC_KEY", raising=False)
+    monkeypatch.delenv("TRACING", raising=False)
     return request.param
 
 
