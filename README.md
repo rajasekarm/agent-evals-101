@@ -158,6 +158,13 @@ Simulated conversations also carry their check results as assessments. The
 improvement loop's practice conversations are recorded too, but not its hidden
 exam. If MLflow is not running, the agent says so and works as usual.
 
+Every trace is linked to the version of the agent that made it. Open the
+`support-agent` experiment and its **Versions** tab. The name is the framework, the
+model and the Git commit, such as `langchain-gpt-5.6-luna-a1b2c3d`. If the agent's
+code or prompts have changes that are not committed, it ends in `-changed-` and a
+code of its own. Each version lists its details: model settings, prompt hashes,
+tools, step limit, branch and commit.
+
 ```bash
 pytest evals/test_tracing.py    # with MLflow running: does every step arrive? No API key
 ```
@@ -304,6 +311,7 @@ src/customer_support_agent/store.py   tool logic as plain functions (no LLM), wi
 src/customer_support_agent/confirm.py the customer's yes, checked in code before any change to an order
 src/customer_support_agent/agent.py   the LangChain agent and the LangGraph workflow that runs it
 src/customer_support_agent/dspy_agent.py  the same agent with DSPy's ReAct loop
+src/customer_support_agent/version.py   names the version of the agent, with its settings, for MLflow
 src/customer_support_agent/tracing.py   records runs in MLflow or Langfuse, whichever TRACING names
 src/customer_support_agent/knowledge.py  the knowledge base: documents, embeddings, search
 evals/                     all eval code: the golden dataset, harness, metrics and checks

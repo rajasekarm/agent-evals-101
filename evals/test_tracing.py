@@ -9,8 +9,9 @@ is skipped without it. It writes to an experiment of its own and deletes the tra
 from typing import Any
 
 import pytest
+from langchain_openai import ChatOpenAI
 
-from customer_support_agent import tracing
+from customer_support_agent import agent, tracing, version
 from customer_support_agent.agent import run_agent
 from harness import fresh_store
 from test_confirm import CANCEL, PENDING, PENDING_OWNER, Scripted
@@ -28,8 +29,10 @@ def clean(monkeypatch: pytest.MonkeyPatch) -> Any:
     monkeypatch.delenv("TRACING", raising=False)
     monkeypatch.delenv("MLFLOW_TRACKING_URI", raising=False)
     tracing._connect_mlflow.cache_clear()
+    tracing._version_id.cache_clear()
     yield
     tracing._connect_mlflow.cache_clear()
+    tracing._version_id.cache_clear()
 
 
 def test_langfuse_keys_alone_send_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -52,6 +55,22 @@ def test_the_agent_still_answers_when_mlflow_is_down(monkeypatch: pytest.MonkeyP
         assert ask()["messages"][-1].text
 
 
+def test_a_version_says_what_it_is_made_of(monkeypatch: pytest.MonkeyPatch) -> None:
+    tools, prompts = agent.make_tools(fresh_store(), PENDING_OWNER), {"system.md": "a", "planner.md": "b"}
+    monkeypatch.setattr(version, "_committed", lambda name: {"system.md": "a", "planner.md": "b"}[name])
+    monkeypatch.setattr(version, "_code", lambda: ("a1b2c3d" * 5, "main", ""))
+    model = ChatOpenAI(model="some-model", reasoning_effort="none", api_key="sk-secret",  # pyright: ignore[reportArgumentType]
+                       base_url="https://user:password@host.example/v1")
+    name, params = version.describe("langchain", model, tools, prompts, 20)
+    assert name == "langchain-some-model-a1b2c3d" and params["uncommitted_changes"] == "none"
+    assert params["reasoning_effort"] == "none" and params["model_host"] == "host.example" and "add_up" in params["tools"]
+    assert "sk-secret" not in str(params) and "password" not in str(params)
+    changed, params = version.describe("langchain", model, tools, {**prompts, "system.md": "edited"}, 20)
+    assert changed.startswith(name + "-changed-") and params["uncommitted_changes"] == "system.md"
+    monkeypatch.setattr(version, "_code", lambda: ("a1b2c3d" * 5, "main", "123"))
+    assert version.describe("dspy", model, tools, prompts, 20)[0].startswith("dspy-some-model-a1b2c3d-changed-")
+
+
 @pytest.mark.parametrize("framework", ["langchain", "dspy"])
 def test_every_step_reaches_mlflow(framework: str, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("TRACING", "mlflow")
@@ -60,6 +79,7 @@ def test_every_step_reaches_mlflow(framework: str, monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(tracing.warnings, "warn", lambda *_, **__: None)
     if not tracing._mlflow_ready():
         pytest.skip(f"MLflow is not running at {URI}")
+    import mlflow
     from mlflow.tracing.client import TracingClient
 
     with tracing.traced("simulated-conversation", "in", "someone", ["simulated"]) as span:
@@ -77,7 +97,17 @@ def test_every_step_reaches_mlflow(framework: str, monkeypatch: pytest.MonkeyPat
         assert sum(s.span_type == "CHAT_MODEL" for s in trace.data.spans) == 4, "the plan and three moves"
         assert sum(s.parent_id is None for s in trace.data.spans) == 1, "one trace, not several"
         assert trace.info.tags["simulated"] == "true"
+        [made_by] = [m for m in mlflow.search_logged_models(output_format="list")
+                     if m.model_id == trace.info.trace_metadata["mlflow.modelId"]]
+        assert made_by.name.startswith(f"{framework}-scripted-") and made_by.params["framework"] == framework
+        before = len(mlflow.search_logged_models(output_format="list"))
+        tracing._version_id.cache_clear()
+        assert tracing._version_id(made_by.name, tuple(made_by.params.items())) == made_by.model_id, "reused, not made again"
+        other = tracing._version_id(made_by.name, (*made_by.params.items(), ("extra", "1")))
+        assert other != made_by.model_id and len(mlflow.search_logged_models(output_format="list")) == before + 1
         [feedback] = [a for a in trace.info.assessments if a.name == "code_checks_passed"]
         assert feedback.value is False and feedback.rationale == "wrong action"
     finally:
         client.delete_traces(trace.info.experiment_id, trace_ids=[span.trace_id])
+        for m in mlflow.search_logged_models(output_format="list"):
+            mlflow.MlflowClient().delete_logged_model(m.model_id)

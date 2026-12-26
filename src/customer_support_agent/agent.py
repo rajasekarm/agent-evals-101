@@ -40,11 +40,12 @@ from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.prebuilt import ToolNode
 from typing_extensions import TypedDict  # pydantic needs this one before Python 3.12
 
-from . import confirm, db, knowledge, store
-from .tracing import traced
+from . import confirm, db, knowledge, store, version
+from .tracing import set_version, traced
 
 PROMPT = Path(__file__).resolve().parents[2] / "prompts" / "system.md"
 PLANNER_PROMPT = Path(__file__).resolve().parents[2] / "prompts" / "planner.md"
+MAX_STEPS = 20  # rounds of DSPy's loop
 DEFAULT_MODEL = "gpt-5.6-luna"  # OpenAI's low-cost model with tool calling
 
 
@@ -345,7 +346,7 @@ def build_workflow(model: BaseChatModel, tools: list[BaseTool]):
         if framework() == "dspy":
             from . import dspy_agent  # only loaded when used: DSPy is slow to import
 
-            messages = dspy_agent.answer(model, tools, PROMPT.read_text(), plan, state["messages"])
+            messages = dspy_agent.answer(model, tools, PROMPT.read_text(), plan, state["messages"], MAX_STEPS)
         else:
             messages = build_agent(model, tools, plan).invoke({"messages": state["messages"]})["messages"]
         # Code adds the question, so the customer always sees exactly what they are agreeing to.
@@ -378,8 +379,14 @@ def run_agent(
     the ones before it are the tool calls and tool results, in order.
     """
     conn = conn or db.connect()
-    workflow = build_workflow(model or default_model(), make_tools(conn, customer_id))
+    model, tools = model or default_model(), make_tools(conn, customer_id)
+    workflow = build_workflow(model, tools)
     with traced("customer-message", input=message, user_id=customer_id) as span:
+        if span:
+            set_version(*version.describe(
+                framework(), model, tools, {p.name: p.read_text() for p in (PROMPT, PLANNER_PROMPT)},
+                # LangChain sets its own limit inside create_agent; DSPy's is ours.
+                MAX_STEPS if framework() == "dspy" else build_agent(model, tools).config["recursion_limit"]))
         state = workflow.invoke({"messages": [*(history or []), HumanMessage(message)], "plan": ""})
         if span:
             span.update(output=state["messages"][-1].text)

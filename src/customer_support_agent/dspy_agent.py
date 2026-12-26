@@ -145,11 +145,13 @@ def _to_dspy_tool(tool: BaseTool, node: ToolNode, so_far: list[BaseMessage]) -> 
 
 def answer(
     model: BaseChatModel, tools: list[BaseTool], instructions: str, plan: str, messages: list[BaseMessage],
+    max_steps: int,
 ) -> list[BaseMessage]:
     """Answer the customer's last message. Returns the conversation with the new messages added."""
     node, so_far = ToolNode(tools), list(messages)
     react = dspy.ReAct(
-        SupportReply.with_instructions(instructions), tools=[_to_dspy_tool(t, node, so_far) for t in tools])
+        SupportReply.with_instructions(instructions), tools=[_to_dspy_tool(t, node, so_far) for t in tools],
+        max_iters=max_steps)
     # Replying is a tool call too, so every round needs one. Without this the model often wrote only its
     # thought, and DSPy then forced a reply before the model had done anything.
     react.react.update_config(tool_choice="required")

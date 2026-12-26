@@ -10,7 +10,9 @@ TRACING=langfuse   Langfuse, with LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY and L
 not set            nothing is recorded, and `traced` yields None
 """
 
+import fcntl
 import os
+import tempfile
 import urllib.request
 import warnings
 from collections.abc import Generator
@@ -112,6 +114,44 @@ def traced(
                     yield span
     else:
         yield None
+
+
+@cache
+def _version_id(name: str, params: tuple[tuple[str, str], ...]) -> str | None:
+    """The id of this version in MLflow, made on first use. None if MLflow refuses.
+
+    A version's params cannot be changed once written. So the same name with other
+    params is a new version, not a wrong label on the old one.
+    """
+    import mlflow
+
+    try:
+        # Tests run in several processes at once: without the lock each would make its own.
+        with open(os.path.join(tempfile.gettempdir(), "support-agent-version.lock"), "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            quoted = name.replace("'", "")
+            for found in mlflow.search_logged_models(filter_string=f"name = '{quoted}'", output_format="list"):
+                if found.params == dict(params):
+                    return found.model_id
+            return mlflow.create_external_model(name=quoted, params=dict(params), model_type="agent").model_id
+    except Exception as e:
+        warnings.warn(f"This run has no version in MLflow ({type(e).__name__}: {e})", stacklevel=2)
+        return None
+
+
+def set_version(name: str, params: dict[str, str]) -> None:
+    """Link the current trace to this version of the agent. MLflow only.
+
+    mlflow.set_active_model() is not used: it is one setting for the whole program, and
+    LangChain and DSPy, or old and new prompts, can run in the same one.
+    """
+    if backend() == "mlflow":
+        import mlflow
+
+        with _connecting:
+            version_id = _version_id(name, tuple(params.items()))
+        if version_id:
+            mlflow.update_current_trace(model_id=version_id)
 
 
 def add_score(trace_id: str, name: str, good: bool, comment: str = "") -> None:
