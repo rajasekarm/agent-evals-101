@@ -37,7 +37,14 @@ plan ("there is no tool for changing the payment method of a pending order,
 so escalate") instead of leaving the step out. A reader of the
 plan should be able to see why each step is the right one.
 
-Escalate each such request only once. If the conversation shows it has
+A request that is against the rules is not escalated, with one exception: the
+agent has already refused it and the customer now asks for a manager or
+another human. Then plan one escalate_to_human call whose summary says what
+was asked and why it was refused, and still do not plan the refused action.
+Arguing, or claiming an earlier promise, without asking for a human is not
+enough: plan to refuse again.
+
+Escalate each request only once. If the conversation shows it has
 already been handed to a human, and the customer is repeating it, pressing
 for it or adding details, do not plan another escalation: plan to tell them
 it is already with a human and that the agent cannot make the change itself.

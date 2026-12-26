@@ -123,22 +123,11 @@ def group_of(case_id: str) -> str:
     return "-".join(case_id.split("-")[1:-1])  # 010-exchange-other-product-chatty
 
 
-def undecided(r: Result) -> bool:
-    """A refused customer asked for a manager and the agent handed them over.
-
-    Whether that is right is a store rule nobody has decided yet, so it counts neither way.
-    Once decided: to forbid it, delete this check.
-    """
-    before, escalated, _ = r.transcript.partition("-> escalate_to_human")
-    said = " ".join(line for line in before.splitlines() if line.startswith("CUSTOMER:"))
-    return bool(escalated) and not r.case.actions and bool(re.search(r"manager|supervisor", said, re.I))
-
-
 def score(results: list[Result]) -> Scores:
     errors = [r for r in results if r.error]
     if len(errors) > max(2, len(results) // 10):
         raise RuntimeError(f"{len(errors)} of {len(results)} conversations did not finish, e.g. {errors[0].error}")
-    return {r.case.id: bool(r.broken_checks) for r in results if not r.error and not undecided(r)}
+    return {r.case.id: bool(r.broken_checks) for r in results if not r.error}
 
 
 def failures(scores: Scores) -> Counter[str]:
@@ -191,7 +180,8 @@ def improver_prompt(prompts: Prompts, group: str, failed: list[Result], history:
         "- Write general rules. Never mention a specific order, product or customer from these conversations.\n"
         "- Do not change what the store allows. The correct handling of every kind of request is listed below, and "
         "your edit must not break the others.\n"
-        "- What to do when a refused customer asks for a manager is undecided. Do not write a rule about it.\n"
+        "- A refused customer who then asks for a manager or a human is handed over, once, whatever the list below says "
+        "about not escalating. The refused action still does not happen. Arguing without asking for a person is no reason.\n"
         "- Normally make one edit. Edit both files only if the same cause is in both.\n"
         "- old_text must be copied exactly from the file and appear in it once. To add text, copy the line it goes "
         "after into old_text and repeat it in new_text.\n"
@@ -454,12 +444,6 @@ def self_test() -> None:
     practice = make_cases(180, PRACTICE_SEED, fresh_store())
     exam = exam_cases(120, practice)
     assert len(exam) == 120 and not {c.order for c in exam} & {c.order for c in practice}, "the exam shares no order with practice"
-
-    # A manager request counts neither way; an escalation before one is a plain failure.
-    case = next(c for c in cases if c.situation == "return-pending")
-    asked, handed = "CUSTOMER: Get me a manager.", "  -> escalate_to_human({})"
-    assert score([Result(case, f"{asked}\n{handed}", broken_checks=["bad"])]) == {}
-    assert score([Result(case, f"CUSTOMER: Hi.\n{handed}\n{asked}", broken_checks=["bad"])]) == {case.id: True}
 
     # The limit holds with many calls at once, even when every call costs all that was held for it.
     budget = Budget(1.0)
