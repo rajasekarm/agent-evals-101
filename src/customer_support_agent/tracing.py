@@ -132,11 +132,10 @@ def _version_id(name: str, params: tuple[tuple[str, str], ...]) -> str | None:
         # Tests run in several processes at once: without the lock each would make its own.
         with open(os.path.join(tempfile.gettempdir(), "support-agent-version.lock"), "w") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
-            quoted = name.replace("'", "")
-            for found in mlflow.search_logged_models(filter_string=f"name = '{quoted}'", output_format="list"):
+            for found in mlflow.search_logged_models(filter_string=f"name = '{name}'", output_format="list"):
                 if found.params == dict(params):
                     return found.model_id
-            return mlflow.create_external_model(name=quoted, params=dict(params), model_type="agent").model_id
+            return mlflow.create_external_model(name=name, params=dict(params), model_type="agent").model_id
     except Exception as e:
         warnings.warn(f"This run has no version in MLflow ({type(e).__name__}: {e})", stacklevel=2)
         return None

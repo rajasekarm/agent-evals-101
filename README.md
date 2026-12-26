@@ -160,7 +160,7 @@ exam. If MLflow is not running, the agent says so and works as usual.
 
 Every trace is linked to the version of the agent that made it. Open the
 `support-agent` experiment and choose **Agent versions** on the left. The name is the framework, the
-model and the Git commit, such as `langchain-gpt-5.6-luna-a1b2c3d`. If the agent's
+model and the Git commit, such as `langchain-gpt-5-6-luna-a1b2c3d` (MLflow allows no dots). If the agent's
 code or prompts have changes that are not committed, it ends in `-changed-` and a
 code of its own. Each version lists its details: model settings, prompt hashes,
 tools, step limit, branch and commit.
