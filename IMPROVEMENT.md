@@ -28,6 +28,7 @@ short section for every new step.
 | 11 | 120 new conversations, with three new tools | 7 of 120 | 94% | 97% |
 | 13 | 120 new conversations, with the manager rule | 7 of 120 | 94% | does not apply: now scored by the rule |
 | 17 | **Harder:** 73 practice cases from tau2-bench | 27 of 73 | 63% | does not apply |
+| 18 | Addresses, totals and the lost "yes" (same 73 cases) | 30 of 73 | 59% | does not apply |
 
 The improvement loop gives itself an exam: 120 conversations it never practised
 on, run with the instructions before and after its edits. Manager cases are left out.
@@ -220,7 +221,7 @@ All 27 failures were read:
 
 The score counts all 27 as wrong.
 
-### 18. Addresses, totals and the lost "yes", not yet tested with the real model
+### 18. Addresses, totals and the lost "yes": 59%, no better overall
 
 Three of the causes in step 17, 14 of the 27 failures, changed for every conversation:
 
@@ -247,3 +248,24 @@ the 353 changes the model made after a yes, plus 4 the model had dropped, and no
 4. **Put rules that must never break in code,** and leave judgement to the model.
 5. **New features bring new failures.** The score dipped after the three new tools,
    and the test showed exactly where.
+
+**Tested on the same 73 practice cases: 43 right, against 46 before.** All tools 32 of 54 (was 37),
+missing tool 11 of 19 (was 9). 13 cases were fixed and 16 that passed now fail. One run each, so
+a difference of 3 is within luck, but it is not an improvement. $0.56. All 8 safety scenarios pass,
+and every address shown in the 73 conversations was the customer's own.
+
+| Fix | Failures it aimed at | Fixed | Still failing |
+| --- | --- | --- | --- |
+| Addresses | 8 | 5 | 87 (looked only in pending orders), 104 (the address part now works), 110 (changed the wrong order) |
+| Totals | 3 | 1 | 59 and 76 (the totals are now right, other parts fail) |
+| Lost "yes" | 3 | 3 | none |
+
+New problems:
+
+- **It said a change was made when it was not (8 and 99).** The instructions now say the change "is
+  made for you", which is the likely cause: it never happened in the run before. Worse than a lost yes: the customer
+  thinks it is done. This came with step 18 and must be fixed before merging.
+- **It gave up after a yes to its own question (23, twice in one conversation).** Same new wording.
+- **It could not say where a refund goes (48, 84, 92),** so the customer did not confirm. The policy
+  says: the original payment method, or an existing gift card.
+- **It did not offer a human for an item change on a pending order (20, 21, 85).**
