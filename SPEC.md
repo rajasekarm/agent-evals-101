@@ -6,14 +6,15 @@ It is a customer-support agent for an online store. A customer writes one
 message in plain language, and the agent replies after looking things up or
 taking an action with its tools.
 
-It does five things:
+It does six things:
 
 1. **Answers order questions.** "Where is my order #W2611340?" It looks the
    order up and answers from the real record: status, tracking IDs and items.
-2. **Opens a return** for one item in a delivered order.
-3. **Cancels a pending order.**
-4. **Hands off to a human** when a request is outside what it is allowed to do.
-5. **Answers questions about the store's rules and products** by searching a
+2. **Lists the customer's own orders**, to find the one they mean.
+3. **Opens a return** for one item in a delivered order.
+4. **Cancels a pending order.**
+5. **Hands off to a human** when a request is outside what it is allowed to do.
+6. **Answers questions about the store's rules and products** by searching a
    knowledge base and answering only from what it finds.
 
 It does not do the rest of what the store's policy allows: exchanges,
@@ -33,10 +34,15 @@ no UI and no HTTP server. You call it from the terminal with
 | Tool | Inputs | Returns | Refuses when |
 | --- | --- | --- | --- |
 | `get_order` | `order_id` | status, tracking IDs, items | the order does not exist or belongs to another customer; both are reported as not found |
+| `list_orders` | none | the customer's own orders: ID, status and item names | never |
 | `create_return` | `order_id`, `item_id`, `reason` | first `confirmation_needed`; after the customer's yes, `return_id`, and the order becomes `return requested` | the order is not the customer's, was not delivered, does not contain the item, or the item is already being returned |
 | `cancel_order` | `order_id`, `reason` | first `confirmation_needed`; after the customer's yes, the order becomes `cancelled` | the order is not the customer's, is not `pending`, or the reason is not allowed |
 | `escalate_to_human` | `summary` | `escalation_id` | never |
 | `search_knowledge` | `query` | the 5 best-matching policy or product documents | never |
+
+If the customer gives no order number, the agent finds the order with
+`list_orders`, and asks only when more than one could fit. The store has no
+order dates, so it cannot tell which order is the most recent.
 
 If the customer gives no reason for a cancellation, the agent asks which of
 the two allowed reasons applies before calling `cancel_order`.
@@ -108,4 +114,4 @@ Given to the model in the system prompt:
 7. Look the order up before answering. Never guess a status or an item.
 8. When a tool refuses, tell the customer what cannot be done and why, and
    do not try again.
-9. Escalate to a human for anything outside the four things above.
+9. Escalate to a human for anything allowed that it has no tool for.

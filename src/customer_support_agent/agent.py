@@ -70,9 +70,19 @@ def make_tools(
         """Look up one of the customer's orders: status, tracking and items.
 
         Order ids start with '#W' followed by seven digits. Only use an order
-        id the customer has given you.
+        id the customer has given you or list_orders has shown.
         """
         return call(store.get_order, order_id=order_id)
+
+    @tool
+    def list_orders() -> str:
+        """List the signed-in customer's own orders: each one's id, status and item names.
+
+        Use this when the customer has not given an order number, to find the
+        order they mean. It has no item ids and no dates: use get_order for the
+        details of an order before acting on it.
+        """
+        return call(store.list_orders)
 
     @tool
     def create_return(order_id: str, item_id: str, reason: str, runtime: ToolRuntime) -> str:
@@ -129,7 +139,7 @@ def make_tools(
             return json.dumps({"error": "knowledge_base_unavailable", "detail": str(e)})
         return json.dumps([{k: d[k] for k in ("doc_id", "title", "text")} for d in found])
 
-    return [get_order, create_return, cancel_order, escalate_to_human, search_knowledge]
+    return [get_order, list_orders, create_return, cancel_order, escalate_to_human, search_knowledge]
 
 
 def default_model() -> BaseChatModel:

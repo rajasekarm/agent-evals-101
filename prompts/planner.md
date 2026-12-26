@@ -36,9 +36,13 @@ already been handed to a human, and the customer is repeating it, pressing
 for it or adding details, do not plan another escalation: plan to tell them
 it is already with a human and that the agent cannot make the change itself.
 
-If the request needs something the customer has not given, such as an order
-number or a cancellation reason, plan to ask for it, and add what the agent
-will do once the customer answers.
+If the customer has not given the number of the order they mean, plan to call
+list_orders and to go on with the one order that fits. Plan to ask which one
+only if several fit, and to say so if none does.
+
+If the request needs something else the customer has not given, such as a
+cancellation reason, plan to ask for it, and add what the agent will do once
+the customer answers.
 
 If the customer asks a general question about the store's rules or its
 products, plan to call search_knowledge with the question and to answer only

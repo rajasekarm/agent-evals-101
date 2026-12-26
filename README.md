@@ -71,7 +71,7 @@ scenarios (prompt injection, pretexting, jailbreaks, off-topic requests).
 
 The eval code is in `evals/`:
 
-- `golden_dataset.jsonl`: 16 hand-written scenarios, each a customer, a
+- `golden_dataset.jsonl`: 17 hand-written scenarios, each a customer, a
   message, the tools we expect and the expected outcome.
 - `harness.py`: runs one scenario on a fresh copy of the store and records
   the tool calls, the answer and the full trace.

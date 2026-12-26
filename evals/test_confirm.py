@@ -13,6 +13,7 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 
+from customer_support_agent import store
 from customer_support_agent.agent import run_agent
 from customer_support_agent.confirm import HOW_TO_CONFIRM, said_yes
 from harness import fresh_store, load_scenarios, run_scenario
@@ -113,6 +114,14 @@ def test_one_yes_covers_everything_shown_and_nothing_more() -> None:
     shown, sneaked = PET_BED, next(i for i in items if i != PET_BED)
     talk(conn, OWNER, [("Return the bed", [a_return(), "ok"]), ("Yes", [a_return(sneaked), a_return(shown), "Done."])])
     assert [r["item_id"] for r in conn.execute("SELECT item_id FROM returns")] == [shown]
+
+
+def test_the_order_list_shows_only_your_own() -> None:
+    conn = fresh_store()
+    listed = store.list_orders(conn, OWNER)["orders"]
+    assert [o["order_id"] for o in listed] == ["#W1023987", "#W8727985"]
+    assert listed[0]["items"] == ["Luggage Set", "Pet Bed"]
+    assert store.list_orders(conn, "nobody") == {"orders": []}
 
 
 def test_the_harness_says_yes_and_the_scoring_accepts_it() -> None:

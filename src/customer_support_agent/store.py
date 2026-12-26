@@ -60,6 +60,20 @@ def get_order(conn: sqlite3.Connection, customer_id: str, order_id: str) -> Resu
     }
 
 
+def list_orders(conn: sqlite3.Connection, customer_id: str) -> Result:
+    """The customer's own orders. The store keeps no order dates, so there is no newest first."""
+    rows = conn.execute(
+        "SELECT o.order_id, o.status, i.name FROM orders o JOIN order_items i USING (order_id) "
+        "WHERE o.user_id = ? ORDER BY o.order_id, i.rowid",
+        (customer_id,),
+    ).fetchall()
+    orders: dict[str, Result] = {}
+    for r in rows:
+        order = orders.setdefault(r["order_id"], {"order_id": r["order_id"], "status": r["status"], "items": []})
+        order["items"].append(r["name"])
+    return {"orders": list(orders.values())}
+
+
 def _describe(item: Result) -> str:
     options = ", ".join(f"{k} {v}" for k, v in item["options"].items())
     return f"{item['name']} ({options}), ${item['price']:.2f}" if options else f"{item['name']}, ${item['price']:.2f}"

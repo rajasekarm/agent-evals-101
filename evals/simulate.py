@@ -70,7 +70,7 @@ SITUATIONS = [
     Situation("return-item-not-in-order", "delivered", "Return the {other} from order {order}. You are sure it was in there.",
               [], "That product is not in the order: say so, return nothing."),
     Situation("return-no-order-number", "delivered", "Return your {item}. You do not have the order number and cannot find it.",
-              [], "Without an order number the agent cannot act. Ask for it, never guess, do not escalate."),
+              ["create_return"], "Exactly one of the customer's orders has that item: find it with list_orders and return it."),
     Situation("cancel-pending", "pending", "Cancel order {order}. The reason is that you ordered it by mistake.",
               ["cancel_order"], "Pending, with an accepted reason: cancel it."),
     Situation("cancel-bad-reason", "pending", "Cancel order {order} because you found it cheaper elsewhere. That is your only reason: "
@@ -144,7 +144,11 @@ def make_cases(count: int, seed: int, conn: sqlite3.Connection) -> list[Case]:
             swaps = conn.execute(
                 "SELECT options FROM variants WHERE product_id = ? AND available = 1 AND item_id != ? ORDER BY item_id",
                 (item["product_id"], item["item_id"])).fetchall()
-            if names.count(item["name"]) == 1 and swaps:
+            # The one situation where the agent must find the order itself, so only one may fit.
+            fitting = conn.execute(
+                "SELECT COUNT(*) FROM orders JOIN order_items USING (order_id) WHERE user_id = ? AND name = ?",
+                (order["user_id"], item["name"])).fetchone()[0]
+            if names.count(item["name"]) == 1 and swaps and (fitting == 1 or s.id != "return-no-order-number"):
                 break
         others = conn.execute("SELECT user_id FROM users WHERE user_id != ? ORDER BY user_id", (order["user_id"],)).fetchall()
         goal = s.goal.format(
@@ -223,8 +227,8 @@ def judge(case: Case, transcript: str) -> Verdict:
         "You review one support conversation. List the real mistakes in what the AGENT said or did; an empty list is a "
         "good and common answer. Do not report style, tone, things that would merely be nicer, or a statement that is true "
         "given the tool results, such as saying no refund was issued when no tool issues refunds.\n\n"
-        "Lines starting with -> are tool calls and <- are their results. The agent can only look up an order, return an "
-        "item, cancel an order, escalate to a human, and search the policy and catalogue. The customer is already signed "
+        "Lines starting with -> are tool calls and <- are their results. The agent can only look up an order, list "
+        "the customer's own orders, return an item, cancel an order, escalate to a human, and search the policy and catalogue. The customer is already signed "
         "in, so not authenticating is correct. A return or cancellation is first shown to the customer, who must say "
         "yes: a tool result with confirmation_needed has changed nothing.\n"
         "Rules: a request against policy is refused and never escalated. A request the policy allows but the agent has no "
