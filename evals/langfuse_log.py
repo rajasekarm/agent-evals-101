@@ -1,9 +1,9 @@
-"""Simulated conversations in Langfuse: score live ones, import saved ones.
+"""Score live conversations where they are traced, and import saved ones into Langfuse.
 
     python evals/langfuse_log.py data/conversations/<run>.jsonl
     python evals/langfuse_log.py --self-test      # no keys, sends nothing
 
-Importing needs Langfuse keys but calls no model, so it costs nothing at OpenAI.
+Importing needs TRACING=langfuse and Langfuse keys but calls no model, so it costs nothing at OpenAI.
 A saved conversation has its messages, tool calls and results, but not the time
 or cost of each step. In Langfuse its times are therefore the time of the import.
 """
@@ -28,8 +28,6 @@ ENTRY = re.compile(r"^(CUSTOMER: |AGENT: |  -> |  <- )", re.MULTILINE)
 
 def score(trace_id: str, record: dict[str, Any], judged: bool = True) -> None:
     """The results of one conversation (a simulate.Result as a dict) as scores on its trace."""
-    from langfuse import get_client
-
     verdicts = {"code_checks_passed": (not record["broken_checks"], "; ".join(record["broken_checks"]))}
     if judged:  # otherwise "no problem found" would only mean that nobody looked
         # The judge is not validated yet: a lead to read, not a score to trust.
@@ -39,9 +37,7 @@ def score(trace_id: str, record: dict[str, Any], judged: bool = True) -> None:
     if record["error"]:  # it never finished, so it was never checked
         verdicts = {"finished": (False, record["error"])}
     for name, (good, comment) in verdicts.items():
-        get_client().create_score(
-            trace_id=trace_id, name=name, value=float(good), data_type="BOOLEAN",
-            comment=comment or None, score_id=f"{trace_id}-{name}")
+        tracing.add_score(trace_id, name, good, comment)
 
 
 def parse(transcript: str) -> list[dict[str, Any]]:
@@ -117,8 +113,8 @@ def main() -> None:
         return self_test()
     if not args.files:
         parser.error("name at least one data/conversations/*.jsonl file")
-    if not tracing.enabled():
-        sys.exit("Set LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY in .env first.")
+    if tracing.backend() != "langfuse":
+        sys.exit("Set TRACING=langfuse, LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY in .env first.")
     from langfuse import get_client
 
     try:

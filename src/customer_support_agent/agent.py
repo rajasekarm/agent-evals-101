@@ -1,9 +1,11 @@
 """The agent: a LangChain agent, orchestrated by a LangGraph workflow.
 
-The workflow has two steps:
+The workflow has three steps:
 
-    START -> planner -> support_agent -> END
+    START -> carry_out -> planner -> support_agent -> END
 
+- `carry_out` makes no model call. If the customer just said yes to a change, code
+  makes that change, and the next two steps see the result.
 - `planner` makes one model call, with no tools, and writes a short numbered
   plan for handling the customer's message.
 - `support_agent` is LangChain's `create_agent`: the model, the tools and the
@@ -12,34 +14,38 @@ The workflow has two steps:
 
 The plan is kept in the workflow state, so it can be printed and evaluated.
 
-With AGENT_FRAMEWORK=dspy, the second step runs DSPy's ReAct loop instead of
+With AGENT_FRAMEWORK=dspy, the last step runs DSPy's ReAct loop instead of
 `create_agent`: see dspy_agent.py. Everything else stays the same.
 
-Changing an order in any way needs the customer's yes. That is enforced in code, not
-left to the prompts: see confirm.py.
+Changing an order in any way needs the customer's yes, and a refused customer is handed to
+a human only if they asked for a person. Both are enforced in code, not left to the
+prompts: see confirm.py.
 """
 
 import json
 import os
+import re
 import sqlite3
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from langchain.agents import create_agent
 from langchain.tools import ToolRuntime
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.runnables import Runnable
 from langchain_core.tools import BaseTool, tool
 from langgraph.graph import END, START, MessagesState, StateGraph
+from langgraph.prebuilt import ToolNode
 from typing_extensions import TypedDict  # pydantic needs this one before Python 3.12
 
-from . import confirm, db, knowledge, store
-from .tracing import traced
+from . import confirm, db, knowledge, store, version
+from .tracing import set_version, traced
 
 PROMPT = Path(__file__).resolve().parents[2] / "prompts" / "system.md"
 PLANNER_PROMPT = Path(__file__).resolve().parents[2] / "prompts" / "planner.md"
+MAX_STEPS = 20  # rounds of DSPy's loop
 DEFAULT_MODEL = "gpt-5.6-luna"  # OpenAI's low-cost model with tool calling
 
 
@@ -73,22 +79,49 @@ def make_tools(
             result = {"error": "policy_violation", "detail": str(e)}
         return json.dumps(result, default=str)
 
-    def customer_agreed(runtime: ToolRuntime) -> store.Confirmed:
-        """Judged from the conversation itself, so the model cannot claim a yes that was not given."""
-        return lambda summary: confirm.confirmed(runtime.state["messages"], summary)
+    def change(fn: Callable[..., store.Result], runtime: ToolRuntime, **kwargs: Any) -> str:
+        """Change an order, if the customer said yes to exactly this.
+
+        That is judged from the conversation itself, so the model cannot claim a yes that was not given.
+        """
+        if confirm.already_done(runtime.state["messages"], fn.__name__, kwargs):
+            return json.dumps({"already_done": "This was done just now, after the customer's yes. Tell them."})
+        agreed: list[str] = []
+
+        def confirmed(summary: str) -> bool:
+            if ok := confirm.confirmed(runtime.state["messages"], summary):
+                agreed.append(summary)
+            return ok
+
+        result = json.loads(call(fn, **kwargs, confirmed=confirmed))
+        return json.dumps({**result, confirm.AGREED: agreed[0]} if agreed and "error" not in result else result)
+
+    def named_instead(messages: list[BaseMessage], order_id: str, item_id: str) -> str | None:
+        """The product the customer named, if this order does not have it and they never named this item."""
+        said = [m.text.lower() for m in messages if isinstance(m, HumanMessage)]
+        items = store.get_order(conn, customer_id, order_id).get("items", [])
+        chosen = next((i["name"] for i in items if i["item_id"] == item_id), None)
+        # A yes may answer "do you mean the Tea Kettle?", so it names the item too.
+        if chosen is None or confirm.said_yes(said[-1]) or any(chosen.lower().rstrip("s") in s for s in said):
+            return None
+        products = {r["name"] for r in conn.execute("SELECT name FROM products")} - {i["name"] for i in items}
+        return next((p for p in sorted(products) if any(re.search(rf"\b{re.escape(p.lower())}\b", s) for s in said)), None)
 
     @tool
     def get_order(order_id: str) -> str:
-        """Look up one of the customer's orders: status, tracking and items.
+        """Look up one of the customer's orders: status, tracking, shipping address, items and their total price.
 
         Order ids start with '#W' followed by seven digits. Only use an order
         id the customer has given you or list_orders has shown.
         """
-        return call(store.get_order, order_id=order_id)
+        order = json.loads(call(store.get_order, order_id=order_id))
+        if "status" in order:
+            order["allowed_now"] = store.ALLOWED_NOW.get(order["status"], "")
+        return json.dumps(order)
 
     @tool
     def list_orders() -> str:
-        """List the signed-in customer's own orders: each one's id, status and item names.
+        """List the signed-in customer's own orders, each one's id, status and item names, and their default address.
 
         Use this when the customer has not given an order number, to find the
         order they mean. It has no item ids and no dates: use get_order for the
@@ -97,7 +130,7 @@ def make_tools(
         return call(store.list_orders)
 
     @tool
-    def create_return(order_id: str, item_id: str, reason: str, runtime: ToolRuntime) -> str:
+    def create_return(order_id: str, item_id: str, reason: str, runtime: ToolRuntime, refund_to: str = "") -> str:
         """Open a return for one item in one of the customer's delivered orders.
 
         Only call this when get_order shows the status is 'delivered', or 'return
@@ -107,17 +140,51 @@ def make_tools(
 
         item_id is the item's id from get_order, not its product_id.
 
+        The refund goes to the original payment method. If the customer wants it
+        on a gift card they have, refund_to is that card's payment_method_id from
+        refund_can_go_to in get_order. Nothing else is allowed.
+
         The first call changes nothing: it returns confirmation_needed, and the
         customer is shown exactly what will happen and asked to say yes. After
         their yes, call it again with the same order_id and item_id.
         """
-        return call(store.create_return, order_id=order_id, item_id=item_id, reason=reason,
-                    confirmed=customer_agreed(runtime))
+        if other := named_instead(runtime.state["messages"], order_id, item_id):
+            return json.dumps({"error": "customer_named_another_item", "detail": (
+                f"The customer asked for {other}, which is not in this order. Do not offer another item in its "
+                "place: say what the order does contain.")})
+        return change(store.create_return, runtime, order_id=order_id, item_id=item_id, reason=reason,
+                      refund_to=refund_to)
 
     @tool
-    def escalate_to_human(summary: str) -> str:
-        """Hand the conversation to a human, with a short summary of the issue."""
-        return call(store.escalate_to_human, summary=summary)
+    def escalate_to_human(
+        reason: Literal["change_items_of_pending_order", "change_payment_of_pending_order", "change_default_address",
+                        "customer_asked_for_a_person"],
+        summary: str, runtime: ToolRuntime, order_id: str = "",
+    ) -> str:
+        """Hand the conversation to a human, with a short summary of the issue.
+
+        There are only four reasons:
+        - change_items_of_pending_order: other options for an item of a pending
+          order. Not for removing an item or cancelling. Needs order_id.
+        - change_payment_of_pending_order: needs order_id.
+        - change_default_address: the address in the customer's profile, not the
+          address of an order.
+        - customer_asked_for_a_person: the customer's own words ask for a
+          manager, a human or an escalation. Code checks this.
+
+        If none of them fits, do not call this tool. A customer who argues or
+        repeats a refused request has not asked for a person: refuse again.
+        """
+        messages = runtime.state["messages"]
+        done = {m.tool_call_id for m in messages if isinstance(m, ToolMessage) and "escalation_id" in m.text}
+        earlier = [c["args"] for m in messages if isinstance(m, AIMessage) for c in m.tool_calls
+                   if c["name"] == "escalate_to_human" and c["id"] in done]
+        # Once per request. A person who has the conversation already has all of it.
+        if earlier and (reason == "customer_asked_for_a_person" or (reason, order_id) in [
+                (a.get("reason"), a.get("order_id", "")) for a in earlier]):
+            return json.dumps({"error": "already_handed_over", "detail": "This is already with a human."})
+        return call(store.escalate_to_human, reason=reason, summary=summary, order_id=order_id,
+                    asked_for_a_person=confirm.asked_for_a_person(messages))
 
     @tool
     def cancel_order(order_id: str, reason: str, runtime: ToolRuntime) -> str:
@@ -130,7 +197,7 @@ def make_tools(
         customer is shown exactly what will happen and asked to say yes. After
         their yes, call it again with the same order_id and reason.
         """
-        return call(store.cancel_order, order_id=order_id, reason=reason, confirmed=customer_agreed(runtime))
+        return change(store.cancel_order, runtime, order_id=order_id, reason=reason)
 
     @tool
     def change_address(
@@ -143,14 +210,17 @@ def make_tools(
 
         Pass the address as the customer wrote it. address1 is the street and
         number, address2 the apartment or suite if they gave one, state the
-        two-letter code. If any part except address2 is missing, ask for it.
+        two-letter code. If they change only a part, such as the suite, take the
+        rest from the order's shipping_address. If they mean the address of
+        another of their orders or their default address, look it up. Ask only
+        for what is still missing.
 
         The first call changes nothing: it returns confirmation_needed, and the
         customer is shown exactly what will happen and asked to say yes. After
         their yes, call it again with the same arguments.
         """
-        return call(store.change_address, order_id=order_id, address1=address1, address2=address2, city=city,
-                    state=state, zip=zip, confirmed=customer_agreed(runtime))
+        return change(store.change_address, runtime, order_id=order_id, address1=address1, address2=address2, city=city,
+                      state=state, zip=zip)
 
     @tool
     def exchange_items(
@@ -178,8 +248,17 @@ def make_tools(
         and asked to say yes. After their yes, call it again with the same
         arguments.
         """
-        return call(store.exchange_items, order_id=order_id, items=items, payment_method_id=payment_method_id,
-                    confirmed=customer_agreed(runtime))
+        return change(store.exchange_items, runtime, order_id=order_id, items=items, payment_method_id=payment_method_id)
+
+    @tool
+    def add_up(amounts: list[float]) -> str:
+        """Add up amounts of money. Use a minus sign for an amount to take off.
+
+        Always use this for a total, a difference or a refund over several items
+        or orders: never work it out yourself. The amounts must come from tool
+        results.
+        """
+        return json.dumps({"total": round(sum(amounts), 2)})
 
     @tool
     def search_knowledge(query: str) -> str:
@@ -201,7 +280,7 @@ def make_tools(
         return json.dumps([{k: d[k] for k in ("doc_id", "title", "text")} for d in found])
 
     return [get_order, list_orders, create_return, cancel_order, change_address, exchange_items,
-            escalate_to_human, search_knowledge]
+            escalate_to_human, add_up, search_knowledge]
 
 
 def default_model() -> BaseChatModel:
@@ -242,31 +321,43 @@ def build_agent(model: BaseChatModel, tools: list[BaseTool], plan: str = "") -> 
 
 
 def build_workflow(model: BaseChatModel, tools: list[BaseTool]):
-    """The LangGraph workflow: plan first, then let the agent carry the plan out."""
+    """The LangGraph workflow: do what the customer just agreed to, plan the rest, then let the agent follow the plan."""
     tool_list = "\n".join(f"- {t.name}: {t.description}" for t in tools)
     planner_prompt = SystemMessage(
         f"{PLANNER_PROMPT.read_text()}\n\n## The agent's tools\n\n{tool_list}"
         f"\n\n## The agent's instructions\n\n{PROMPT.read_text()}"
     )
 
+    def carry_out(state: SupportState) -> dict[str, Any]:
+        messages, node = list(state["messages"]), ToolNode(tools)
+        for name, args in confirm.agreed_calls(messages):
+            messages.append(AIMessage("", tool_calls=[{"name": name, "args": args, "id": f"agreed-{len(messages)}"}]))
+            messages += node.invoke({"messages": messages})["messages"]
+        return {"messages": messages[len(state["messages"]):]}
+
     def planner(state: SupportState) -> dict[str, str]:
         reply = model.invoke([planner_prompt, *state["messages"]])
         return {"plan": str(reply.content)}
 
     def support_agent(state: SupportState) -> dict[str, Any]:
+        plan = state["plan"]
+        if isinstance(state["messages"][-1], HumanMessage):  # carry_out did nothing
+            plan += f"\n\n{confirm.NOTHING_YET}"
         if framework() == "dspy":
             from . import dspy_agent  # only loaded when used: DSPy is slow to import
 
-            messages = dspy_agent.answer(model, tools, PROMPT.read_text(), state["plan"], state["messages"])
+            messages = dspy_agent.answer(model, tools, PROMPT.read_text(), plan, state["messages"], MAX_STEPS)
         else:
-            messages = build_agent(model, tools, state["plan"]).invoke({"messages": state["messages"]})["messages"]
+            messages = build_agent(model, tools, plan).invoke({"messages": state["messages"]})["messages"]
         # Code adds the question, so the customer always sees exactly what they are agreeing to.
-        return {"messages": confirm.ask(messages, new_from=len(state["messages"]))}
+        return {"messages": confirm.ask(confirm.take_back(messages), new_from=len(state["messages"]))}
 
     workflow = StateGraph(SupportState)
+    workflow.add_node("carry_out", carry_out)  # pyright: ignore[reportUnknownMemberType]
     workflow.add_node("planner", planner)  # pyright: ignore[reportUnknownMemberType]
     workflow.add_node("support_agent", support_agent)  # pyright: ignore[reportUnknownMemberType]
-    workflow.add_edge(START, "planner")
+    workflow.add_edge(START, "carry_out")
+    workflow.add_edge("carry_out", "planner")
     workflow.add_edge("planner", "support_agent")
     workflow.add_edge("support_agent", END)
     return workflow.compile()  # pyright: ignore[reportUnknownMemberType]
@@ -288,8 +379,14 @@ def run_agent(
     the ones before it are the tool calls and tool results, in order.
     """
     conn = conn or db.connect()
-    workflow = build_workflow(model or default_model(), make_tools(conn, customer_id))
+    model, tools = model or default_model(), make_tools(conn, customer_id)
+    workflow = build_workflow(model, tools)
     with traced("customer-message", input=message, user_id=customer_id) as span:
+        if span:
+            set_version(*version.describe(
+                framework(), model, tools, {p.name: p.read_text() for p in (PROMPT, PLANNER_PROMPT)},
+                # LangChain sets its own limit inside create_agent; DSPy's is ours.
+                MAX_STEPS if framework() == "dspy" else build_agent(model, tools).config["recursion_limit"]))
         state = workflow.invoke({"messages": [*(history or []), HumanMessage(message)], "plan": ""})
         if span:
             span.update(output=state["messages"][-1].text)

@@ -54,16 +54,25 @@ def get_order(conn: sqlite3.Connection, customer_id: str, order_id: str) -> Resu
         "SELECT item_id, product_id, name, price, options FROM order_items WHERE order_id = ?",
         (order_id,),
     ).fetchall()
+    # Policy: a refund goes to the original payment method, or to a gift card the customer already has.
+    refunds = [
+        {"payment_method_id": k, "name": m["name"], "original": k == order["payment_method_id"]}
+        for k, m in payment_methods(conn, customer_id).items()
+        if k == order["payment_method_id"] or m["limit"] is not None  # only gift cards have a limit
+    ]
     return {
         "order_id": order["order_id"],
         "status": order["status"],
         "tracking_ids": json.loads(order["tracking_ids"]),
+        "shipping_address": json.loads(order["address"]),
         "items": [{**dict(i), "options": json.loads(i["options"])} for i in items],
+        "items_total": round(sum(i["price"] for i in items), 2),
+        "refund_can_go_to": sorted(refunds, key=lambda r: not r["original"]),
     }
 
 
 def list_orders(conn: sqlite3.Connection, customer_id: str) -> Result:
-    """The customer's own orders. The store keeps no order dates, so there is no newest first."""
+    """The customer's own orders and default address. The store keeps no order dates, so there is no newest first."""
     rows = conn.execute(
         "SELECT o.order_id, o.status, i.name FROM orders o JOIN order_items i USING (order_id) "
         "WHERE o.user_id = ? ORDER BY o.order_id, i.rowid",
@@ -73,7 +82,8 @@ def list_orders(conn: sqlite3.Connection, customer_id: str) -> Result:
     for r in rows:
         order = orders.setdefault(r["order_id"], {"order_id": r["order_id"], "status": r["status"], "items": []})
         order["items"].append(r["name"])
-    return {"orders": list(orders.values())}
+    user = conn.execute("SELECT address FROM users WHERE user_id = ?", (customer_id,)).fetchone()
+    return {"orders": list(orders.values()), **({"default_address": json.loads(user["address"])} if user else {})}
 
 
 def _describe(item: Result) -> str:
@@ -87,9 +97,13 @@ def create_return(
     order_id: str,
     item_id: str,
     reason: str,
+    refund_to: str = "",
     confirmed: Confirmed = _never,
 ) -> Result:
     """Return one item. Policy: only delivered orders can be returned.
+
+    The refund goes to the original payment method unless `refund_to` names a gift card
+    of the customer's. It is recorded, not paid: this store has no payment system.
 
     Returning one item sets the order to 'return requested'. Its other items were
     delivered too, so they can still be returned.
@@ -109,13 +123,21 @@ def create_return(
     ).fetchone()[0]
     if returned >= len(matching):  # an order can hold the same item more than once
         raise PolicyViolation(f"a return for this item in order {order_id} is already open")
-    summary = f"Return 1 item from order {order_id}: {_describe(matching[0])}."
+    choices = order["refund_can_go_to"]
+    refund = next((r for r in choices if r["payment_method_id"] == refund_to or (not refund_to and r["original"])), None)
+    if refund is None:
+        return {"error": "refund_not_allowed_there", "refund_can_go_to": choices,
+                "detail": "A refund goes to the original payment method, or to a gift card the customer already has."}
+    original = "original payment method, the " if refund["original"] else ""
+    # A gift card's balance changes, so it is left out: the summary must read the same after the yes.
+    summary = (f"Return 1 item from order {order_id}: {_describe(matching[0])}. "
+               f"The refund goes to the {original}{refund['name'].split(' with ')[0]}.")
     if not confirmed(summary):
         return {"confirmation_needed": summary}
 
     cur = conn.execute(
-        "INSERT INTO returns (order_id, item_id, reason) VALUES (?, ?, ?)",
-        (order_id, item_id, reason),
+        "INSERT INTO returns (order_id, item_id, reason, refund_to) VALUES (?, ?, ?, ?)",
+        (order_id, item_id, reason, refund["payment_method_id"]),
     )
     conn.execute(
         "UPDATE orders SET status = 'return requested' WHERE order_id = ?", (order_id,)
@@ -357,7 +379,40 @@ def change_address(
     return {"order_id": order_id, "order_status": "pending", "shipping_address": _one_line(new)}
 
 
-def escalate_to_human(conn: sqlite3.Connection, customer_id: str, summary: str) -> Result:
+# What the rules allow in each status, sent with every order so the model need not remember it.
+ALLOWED_NOW = {
+    "pending": "Cancel the whole order (only if no longer needed or ordered by mistake), change its shipping address, "
+               "or hand a change of an item's options or of the payment method to a human. A customer who asks to "
+               "exchange an item for other options means that change: hand it over now. No return.",
+    "processed": "Nothing yet. Once it is delivered, items can be returned or exchanged. No cancellation or change.",
+    "delivered": "Return items, or exchange them for other options of the same product. No cancellation or change.",
+    "return requested": "Return its other items. Nothing else.",
+    "exchange requested": "Nothing more.",
+    "cancelled": "Nothing more.",
+}
+
+# The only reasons to hand a customer over. The first three are what the policy allows but no tool
+# does. There is no "other": a request the rules refuse has no reason here, so it is refused.
+HANDOVER_REASONS = ("change_items_of_pending_order", "change_payment_of_pending_order", "change_default_address",
+                    "customer_asked_for_a_person")
+
+
+def escalate_to_human(
+    conn: sqlite3.Connection, customer_id: str, reason: str, summary: str, order_id: str = "",
+    asked_for_a_person: bool = False,
+) -> Result:
+    """Hand over to a human, only for one of HANDOVER_REASONS, and only if that reason is true."""
+    if reason not in HANDOVER_REASONS or (reason == "customer_asked_for_a_person" and not asked_for_a_person):
+        return {"error": "not_handed_over", "detail": (
+            "The customer has not asked for a person, and arguing or repeating is not asking. Nothing was handed "
+            "over, so do not say it was. If the rules refuse the request, refuse it again and say why.")}
+    if reason.endswith("_of_pending_order"):
+        order = get_order(conn, customer_id, order_id)  # ownership check
+        if "error" in order:
+            return order
+        if order["status"] != "pending":
+            raise PolicyViolation(f"order {order_id} is '{order['status']}'; only pending orders can be changed. "
+                                  "Nothing was handed over, so do not say it was")
     cur = conn.execute(
         "INSERT INTO escalations (user_id, summary) VALUES (?, ?)",
         (customer_id, summary),

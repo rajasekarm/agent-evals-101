@@ -37,7 +37,7 @@ evals run with pytest.
 | --- | --- |
 | Language | Python |
 | Agent | A LangChain agent (`create_agent`) |
-| Orchestration | A LangGraph workflow: a planner step, then the agent |
+| Orchestration | A LangGraph workflow: code makes a change the customer just agreed to, a planner step, then the agent |
 | Model | OpenAI, `gpt-5.6-luna` by default (set `AGENT_MODEL` to change it) |
 | Store data and policy | tau-bench retail: 500 users, 50 products, 1,000 orders |
 | Customer messages | Bitext customer support (Hugging Face) |
@@ -126,14 +126,55 @@ python evals/simulate.py --count 24      # about 1 US cent per conversation
 Results go to `data/conversations/` (not committed), failures first. Read them
 before trusting the counts: the simulated customer or the judge can be wrong too.
 
+### Cases from tau2-bench
+
+`simulate.py` makes its cases from 14 situations we wrote. `tau.py` uses the 114 retail
+cases of [tau2-bench](https://github.com/sierra-research/tau2-bench) instead: people wrote
+them, customers often want several things at once, and the store is the same one.
+
+```bash
+python evals/tau.py --self-test         # free: every case can be solved here, and the scoring works
+python evals/tau.py --budget 1          # the 73 practice cases, spending at most $1
+python evals/tau.py --budget 1 --exam   # the 39 hidden exam cases: prints counts only
+```
+
+The remaining 2 cases have a right answer that the store's rules refuse. Cases that need a
+change the agent has no tool for are counted apart: there it must hand over. The score is not
+comparable with tau2-bench's own; `evals/tau.py` says why.
+
+### Seeing runs in MLflow
+
+Optional and free: [MLflow](https://mlflow.org/docs/latest/genai/tracing/) runs on
+your own machine, so nothing leaves it. Start it, and put `TRACING=mlflow` in `.env`:
+
+```bash
+docker compose up -d       # then open http://localhost:5001
+docker compose down        # stops it and keeps the traces; adding -v deletes them
+```
+
+Every agent run, with LangChain or DSPy, then appears in the `support-agent`
+experiment under Traces: the plan, each model call, each tool call and the answer.
+Simulated conversations also carry their check results as assessments. The
+improvement loop's practice conversations are recorded too, but not its hidden
+exam. If MLflow is not running, the agent says so and works as usual.
+
+Every trace is linked to the version of the agent that made it. Open the
+`support-agent` experiment and choose **Agent versions** on the left. The name is the framework, the
+model and the Git commit, such as `langchain-gpt-5.6-luna-a1b2c3d`. If the agent's
+code or prompts have changes that are not committed, it ends in `-changed-` and a
+code of its own. Each version lists its details: model settings, prompt hashes,
+tools, step limit, branch and commit.
+
+```bash
+pytest evals/test_tracing.py    # with MLflow running: does every step arrive? No API key
+```
+
 ### Seeing runs in Langfuse
 
-Optional. Put `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and
-`LANGFUSE_BASE_URL` in `.env`, and every agent run is recorded in that
-Langfuse project: the plan, each model call, each tool call and the answer.
-Simulated conversations also carry their check results as scores. The improvement
-loop's practice conversations are recorded too, but not its hidden exam. Without
-the keys nothing is sent.
+Langfuse, a hosted service, is the other choice, one at a time: put
+`TRACING=langfuse`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and
+`LANGFUSE_BASE_URL` in `.env`. It records the same things. Keys without
+`TRACING=langfuse` send nothing.
 
 Conversations saved before the keys were set can be imported, with no model
 calls:
@@ -261,7 +302,7 @@ SPEC.md                    what the agent does, its tools, data and rules
 IMPROVEMENT.md             how the agent got better, step by step, with the scores
 prompts/system.md          the agent's system prompt
 prompts/planner.md         the planner's prompt
-data/tau_retail/           db.json and policy.md from tau-bench (see NOTICE.md)
+data/tau_retail/           db.json, policy.md and tasks.json from tau2-bench (see NOTICE.md)
 scripts/load_data.py       tau-bench JSON -> SQLite
 scripts/ask.py             send one message to the agent from the terminal
 scripts/build_knowledge.py embed the policy and products into the knowledge base
@@ -270,12 +311,13 @@ src/customer_support_agent/store.py   tool logic as plain functions (no LLM), wi
 src/customer_support_agent/confirm.py the customer's yes, checked in code before any change to an order
 src/customer_support_agent/agent.py   the LangChain agent and the LangGraph workflow that runs it
 src/customer_support_agent/dspy_agent.py  the same agent with DSPy's ReAct loop
-src/customer_support_agent/tracing.py   sends runs to Langfuse when its keys are set
+src/customer_support_agent/version.py   names the version of the agent, with its settings, for MLflow
+src/customer_support_agent/tracing.py   records runs in MLflow or Langfuse, whichever TRACING names
 src/customer_support_agent/knowledge.py  the knowledge base: documents, embeddings, search
 evals/                     all eval code: the golden dataset, harness, metrics and checks
 ```
 
 ## Data credit
 
-Store data and policy: tau-bench by Sierra Research, MIT licence.
+Store data, policy and retail cases: tau2-bench by Sierra Research, MIT licence.
 See `data/tau_retail/NOTICE.md`.

@@ -1,6 +1,6 @@
 # Source of the files in this folder
 
-`db.json` and `policy.md` are copied unchanged from the retail domain of
+`db.json`, `policy.md` and `tasks.json` are copied unchanged from the retail domain of
 tau-bench by Sierra Research:
 
 - Repository: https://github.com/sierra-research/tau2-bench

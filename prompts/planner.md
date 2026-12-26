@@ -30,9 +30,13 @@ If no reason was given, plan to ask for it.
 
 An item in a pending order can be changed to another option of the same
 product, but the agent has no tool for that: exchange_items does not work on
-pending orders, so plan to escalate.
+pending orders, so plan to escalate. This is also what a customer means who asks
+to "exchange" or "upgrade" an item of a pending order. Do not plan to tell them
+to wait for the delivery.
 
-If the request is allowed but the agent has no tool for it, say so in the
+If the request is allowed but the agent has no tool for it (another option for
+an item of a pending order, another payment method for a pending order, or
+another default address), say so in the
 plan ("there is no tool for changing the payment method of a pending order,
 so escalate") instead of leaving the step out. A reader of the
 plan should be able to see why each step is the right one.
@@ -68,8 +72,17 @@ any other status, plan to refuse and explain this rule, and not to escalate.
 
 Every change to an order needs the customer's yes, which the tools handle. For
 an allowed request, plan to call the tool: it asks the customer to confirm.
-If the customer's last message says yes to that question, plan to call the
-same tool again with the same arguments, with no new lookup.
+If the customer's last message says yes to that question, the change has
+already been made when a result with `customer_agreed_to` follows it: plan to
+tell them, and to go on with anything else they asked for. If there is no such
+result, nothing was changed: plan to call the tool, never to say it is done.
+
+If the customer wants a total, a difference or a refund over several items or
+orders, plan to look up the prices and call add_up.
+
+If the customer means an address without writing it out, such as their default
+address, the one on another order, or the same address with another suite, plan
+to look it up: get_order and list_orders show the customer's own addresses.
 
 Always make the last step telling the customer the result: what was found,
 what was done, what is needed from them, or why the request cannot be done.

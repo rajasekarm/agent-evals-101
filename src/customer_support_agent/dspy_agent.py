@@ -40,7 +40,7 @@ class SupportReply(dspy.Signature):
 class LangChainEngine:
     """Lets DSPy call the LangChain model the other version uses.
 
-    So both send requests with the same client and settings, and token counts, Langfuse
+    So both send requests with the same client and settings, and token counts, tracing
     and the scripted model in the tests work for both.
     """
 
@@ -125,32 +125,39 @@ def _to_messages(events: list[dict[str, Any]]) -> list[BaseMessage]:
     return messages
 
 
-def _to_dspy_tool(tool: BaseTool, node: ToolNode, messages: list[BaseMessage]) -> dspy.Tool:
+def _to_dspy_tool(tool: BaseTool, node: ToolNode, so_far: list[BaseMessage]) -> dspy.Tool:
     """Run the tool through LangGraph's ToolNode, as `create_agent` does.
 
     The node hands the tool the real conversation, which is what the customer's yes is
-    judged from. The model cannot supply its own.
+    judged from. The model cannot supply its own. `so_far` is shared by all the tools and
+    grows with each call, so a tool also sees what was already done in this turn.
     """
     schema = convert_to_openai_tool(tool)["function"]
 
     def run(**args: Any) -> str:
-        call = AIMessage("", tool_calls=[{"name": tool.name, "args": args, "id": "call"}])
-        return node.invoke({"messages": [*messages, call]})["messages"][0].text
+        call = AIMessage("", tool_calls=[{"name": tool.name, "args": args, "id": f"now-{len(so_far)}"}])
+        result = node.invoke({"messages": [*so_far, call]})["messages"][0]
+        so_far.extend([call, result])
+        return result.text
 
     return dspy.Tool(run, name=tool.name, desc=schema["description"], args=schema["parameters"]["properties"], arg_types={})
 
 
 def answer(
     model: BaseChatModel, tools: list[BaseTool], instructions: str, plan: str, messages: list[BaseMessage],
+    max_steps: int,
 ) -> list[BaseMessage]:
     """Answer the customer's last message. Returns the conversation with the new messages added."""
-    node = ToolNode(tools)
+    node, so_far = ToolNode(tools), list(messages)
     react = dspy.ReAct(
-        SupportReply.with_instructions(instructions), tools=[_to_dspy_tool(t, node, messages) for t in tools])
+        SupportReply.with_instructions(instructions), tools=[_to_dspy_tool(t, node, so_far) for t in tools],
+        max_iters=max_steps)
     # Replying is a tool call too, so every round needs one. Without this the model often wrote only its
     # thought, and DSPy then forced a reply before the model had done anything.
     react.react.update_config(tool_choice="required")
-    history = _to_history(messages[:-1])
+    # What code did after the customer's yes comes after their message, but DSPy wants that message last.
+    last = max(i for i, m in enumerate(messages) if isinstance(m, HumanMessage))
+    history = _to_history([*messages[:last], *messages[last + 1:]])
     before = len(history.messages)
     # No cache: a repeated eval must ask the model again, not replay its old answers.
     lm = dspy.LM("langchain/shared", engine=LangChainEngine(model), cache=False)
@@ -158,5 +165,5 @@ def answer(
     # written next to an action whose result the model has not seen yet.
     adapter = dspy.ChatAdapter(use_native_function_calling=True, parallel_tool_calls=False)
     with dspy.context(lm=lm, adapter=adapter):
-        result = react(customer_message=messages[-1].text, plan=plan, history=history)
+        result = react(customer_message=messages[last].text, plan=plan, history=history)
     return [*messages, *_to_messages(result.history.messages[before:]), AIMessage(result.reply)]

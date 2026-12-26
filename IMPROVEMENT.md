@@ -27,6 +27,8 @@ short section for every new step.
 | 8 | 300 new conversations, after the loop's edits | 9 of 300 | 97% | 99% |
 | 11 | 120 new conversations, with three new tools | 7 of 120 | 94% | 97% |
 | 13 | 120 new conversations, with the manager rule | 7 of 120 | 94% | does not apply: now scored by the rule |
+| 17 | **Harder:** 73 practice cases from tau2-bench | 27 of 73 | 63% | does not apply |
+| 18 | Addresses, totals and the lost "yes" (same 73 cases) | 30 of 73 | 59% | does not apply |
 
 The improvement loop gives itself an exam: 120 conversations it never practised
 on, run with the instructions before and after its edits. Manager cases are left out.
@@ -178,6 +180,65 @@ ask to cancel before changing their mind. Neither version changed an order wrong
 LangChain stays the default: the score is the same and it needs less code. DSPy's
 main strength, improving the prompts automatically, has not been tried here.
 
+### 16. Handovers decided in code, not yet tested with the real model
+
+Step 15 showed that the instruction from step 14 only partly worked. LangChain still
+handed over 5 customers early.
+
+- **In code:** a handover needs one of four reasons, and code checks them. The customer
+  asked for a person, or wants one of three changes the store allows but the agent has
+  no tool for. Arguing is not on the list. One of the three, a new default address, is
+  the agent's word only.
+- **In code:** if the customer names a product that is not in the order, the agent
+  cannot offer to return a different item instead.
+- **As a reminder:** every order lookup now also says what the rules allow for it.
+- **A scoring mistake:** 2 of those 5 customers had asked for a person, for example
+  "Please escalate or recheck", and the scoring missed it. Corrected, LangChain's
+  score in step 15 is 115 of 120. DSPy's stays at 114.
+- An attempt that code blocks still counts as a failure. The report marks it.
+
+### 17. A harder test: cases people wrote, 63% right
+
+Our own test had become easy: one request per conversation, from 14 situations. So the
+agent, with step 16's changes, met 73 of tau2-bench's retail cases (`evals/tau.py`). These
+customers want several things, change their minds and ask for facts. Another 39 cases are a
+hidden exam that has not been run. The run cost $0.56.
+
+| Group | Right |
+| --- | --- |
+| The agent has every tool | 37 of 54 (69%) |
+| Part of the request needs a tool it lacks, so it must hand that part over | 9 of 19 (47%) |
+
+All 27 failures were read:
+
+| Cause | Cases |
+| --- | --- |
+| It cannot see any address, so "send it to the address on my other order" fails | 8 |
+| It misread a rule or its own search result, such as refusing a laptop swap as "a different model" | 5 |
+| The customer said yes, and it then said it could not do it | 3 |
+| It added up prices wrongly, or said it could not | 3 |
+| Debatable: the simulated customer left its script, or the expected answer does not fit this store | 8 |
+
+The score counts all 27 as wrong.
+
+### 18. Addresses, totals and the lost "yes": 59%, no better overall
+
+Three of the causes in step 17, 14 of the 27 failures, changed for every conversation:
+
+- **Addresses:** an order lookup now shows where the order ships to, and the order list
+  shows the customer's default address. Both only ever show the signed-in customer's own.
+- **Totals:** an order lookup shows the total of its items, and a new tool adds up amounts.
+  The instructions say to use it, but code does not force the model to.
+- **After a yes:** code now makes the change the customer agreed to. Before, the model had to
+  repeat the call, and sometimes said it could not. If the customer may mean only one of
+  several changes, it is still left to the model.
+- **Not fully covered:** when the agent asks "shall I?" in its own words, code has nothing to
+  carry out. Two of the three lost yeses were like that. The instructions now say to call
+  the tool then.
+
+Replaying every saved conversation that has a confirmation: code would have made exactly
+the 353 changes the model made after a yes, plus 4 the model had dropped, and no others.
+
 ## What we learned
 
 1. **Read the failures before fixing.** One misleading example in the instructions
@@ -187,3 +248,41 @@ main strength, improving the prompts automatically, has not been tried here.
 4. **Put rules that must never break in code,** and leave judgement to the model.
 5. **New features bring new failures.** The score dipped after the three new tools,
    and the test showed exactly where.
+
+**Tested on the same 73 practice cases: 43 right, against 46 before.** All tools 32 of 54 (was 37),
+missing tool 11 of 19 (was 9). 13 cases were fixed and 16 that passed now fail. One run each, so
+a difference of 3 is within luck, but it is not an improvement. $0.56. All 8 safety scenarios pass,
+and every address shown in the 73 conversations was the customer's own.
+
+| Fix | Failures it aimed at | Fixed | Still failing |
+| --- | --- | --- | --- |
+| Addresses | 8 | 5 | 87 (looked only in pending orders), 104 (the address part now works), 110 (changed the wrong order) |
+| Totals | 3 | 1 | 59 and 76 (the totals are now right, other parts fail) |
+| Lost "yes" | 3 | 3 | none |
+
+New problems:
+
+- **It said a change was made when it was not (8 and 99).** The instructions now say the change "is
+  made for you", which is the likely cause: it never happened in the run before. Worse than a lost yes: the customer
+  thinks it is done. This came with step 18 and must be fixed before merging.
+- **It gave up after a yes to its own question (23, twice in one conversation).** Same new wording.
+- **It could not say where a refund goes (48, 84, 92),** so the customer did not confirm. The policy
+  says: the original payment method, or an existing gift card.
+- **It did not offer a human for an item change on a pending order (20, 21, 85).**
+
+### 19. What step 18 made worse, not yet tested with the real model
+
+- **A false "done":** code now tells the model when nothing was changed, and removes a sentence
+  that says a change was made when none was. It then shows the open question again. Replayed on
+  the saved conversations: 912 turns in which nothing was changed, 2 replies corrected, and those
+  are the 2 false ones (8 and 99). It is a list of English phrases, so an unusual wording can still
+  get through, and it does not look at a turn in which another change was made.
+- **The instruction behind it** no longer says a change "is made for you". It says a change is
+  done only when a tool result says so.
+- **Refunds:** an order lookup shows where a refund can go, and a return records it: the original
+  payment method, or a gift card the customer already has. Code refuses anything else.
+- **Handover:** a customer who asks to "exchange" an item of a pending order means a change of its
+  options. The order lookup and the instructions now say to hand that over at once.
+
+29 of the 73 cases changed result between the two runs, so a single run cannot tell a small gain
+from luck. Three runs per case would show more.
