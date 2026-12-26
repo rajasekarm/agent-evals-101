@@ -261,7 +261,9 @@ def improve(
                     # The old score may have been lucky, or the new one unlucky: decide on fresh runs of both.
                     log(f"  {why}. Testing again")
                     again = [c for c in cases if c.situation in worse]
-                    old_again, new_again = score(run(prompts, again)), score(run(candidate, again))
+                    old_again, rerun = score(run(prompts, again)), run(candidate, again)
+                    new_again = score(rerun)
+                    new |= {r.case.id: r for r in rerun}  # so the next round does not chase bad luck
                     before, after = on_shared(old_again, new_again)
                     kept = not got_worse(old_again, new_again)
                     why += "; tested again, " + ", ".join(f"{g} had {before[g]} with the old prompts and {after[g]} with the new" for g in worse)
