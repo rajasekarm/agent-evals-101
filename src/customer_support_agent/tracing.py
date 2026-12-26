@@ -84,6 +84,11 @@ class _MlflowSpan:
         self.span.set_outputs(output)
 
 
+def recording() -> bool:
+    """Is this code inside a `traced` block that is being recorded?"""
+    return _handler.get() is not None
+
+
 @contextmanager
 def _recording(handler: BaseCallbackHandler) -> Generator[None, None, None]:
     token = _handler.set(handler)

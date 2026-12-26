@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 from langchain_openai import ChatOpenAI
 
+import simulate
 from customer_support_agent import agent, tracing, version
 from customer_support_agent.agent import run_agent
 from harness import fresh_store
@@ -113,5 +114,39 @@ def test_every_step_reaches_mlflow(framework: str, monkeypatch: pytest.MonkeyPat
         assert feedback.value is False and feedback.rationale == "wrong action"
     finally:
         client.delete_traces(trace.info.experiment_id, trace_ids=[span.trace_id])
+        for m in mlflow.search_logged_models(output_format="list"):
+            mlflow.MlflowClient().delete_logged_model(m.model_id)
+
+
+def test_simulated_conversations_are_linked_to_a_version(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The simulator starts the workflow itself, not through run_agent."""
+    monkeypatch.setenv("TRACING", "mlflow")
+    monkeypatch.setattr(tracing, "EXPERIMENT", "tracing-tests")
+    monkeypatch.setattr(tracing.warnings, "warn", lambda *_, **__: None)
+    if not tracing._mlflow_ready():
+        pytest.skip(f"MLflow is not running at {URI}")
+    import mlflow
+    from mlflow.tracing.client import TracingClient
+
+    monkeypatch.setattr(simulate, "default_model", lambda: Named(moves=["ok", "ok"]))
+    case = simulate.Case("x", "s", "b", PENDING_OWNER, "goal", [], "why", PENDING, "item")
+
+    def customer(_case: simulate.Case, messages: list[Any]) -> str:
+        return simulate.END if len(messages) > 3 else "Hello"
+
+    def run(record: bool) -> set[str]:
+        assert not simulate.run_case(case, judged=False, record=record, customer=customer, check=lambda *_: []).error
+        tracing.flush()
+        return {t.info.trace_id for t in client.search_traces(experiment_ids=[experiment])}
+
+    client, experiment = TracingClient(), mlflow.set_experiment("tracing-tests").experiment_id
+    traces = run(record=True)
+    try:
+        [trace_id] = traces
+        [made_by] = mlflow.search_logged_models(output_format="list")
+        assert client.get_trace_info(trace_id).trace_metadata["mlflow.modelId"] == made_by.model_id
+        assert run(record=False) == traces, "the hidden exam is not recorded"
+    finally:
+        client.delete_traces(experiment, trace_ids=list(traces))
         for m in mlflow.search_logged_models(output_format="list"):
             mlflow.MlflowClient().delete_logged_model(m.model_id)
