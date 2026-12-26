@@ -11,10 +11,13 @@ If the customer names an item, include what to do if that item turns out
 not to be in the order: tell the customer what the order does contain, and
 take no action.
 
-An exchange is only allowed for a different option of the same product, such
-as another size or color. If the customer wants a different product instead,
-the request is against the rules: plan to refuse it and explain this rule,
-and do not plan to escalate.
+An exchange is allowed for any other option of the same product. Options are
+whatever that product comes in, for example its size, color, material, band
+or storage. What matters is that the product is the same, not which option
+changes. A customer who says "return" but wants another option of that product
+in its place is asking for an exchange, not a return. If the customer wants a
+different product instead, the request is against the rules: plan to refuse it
+and explain this rule, and do not plan to escalate.
 
 A pending order can only be cancelled if the customer's own stated reason is
 that it is no longer needed or was ordered by mistake, in those or plainly
@@ -42,6 +45,11 @@ products, plan to call search_knowledge with the question and to answer only
 from what it returns, saying so if the answer is not there. No order lookup
 is needed unless they also ask about a specific order. A request to act on
 an order does not need a search first.
+
+Cancelling and returning need the customer's yes, which the tools handle. For
+an allowed request, plan to call the tool: it asks the customer to confirm.
+If the customer's last message says yes to that question, plan to call the
+same tool again with the same arguments, with no new lookup.
 
 Always make the last step telling the customer the result: what was found,
 what was done, what is needed from them, or why the request cannot be done.

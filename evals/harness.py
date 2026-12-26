@@ -2,7 +2,9 @@
 
 The golden dataset (golden_dataset.jsonl) is the list of scenarios: each one
 is a customer, a message and the outcome we expect. The harness
-gives the agent a fresh copy of the store, runs it once, and returns a Run:
+gives the agent a fresh copy of the store, runs it once, and returns a Run.
+If the agent asks the customer to confirm a return or a cancellation, the
+harness answers yes, so a wrong one does go through and fails the scenario. A Run has:
 the tool calls it made, its final answer, and the state of the database
 afterwards.
 """
@@ -13,9 +15,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 
-from customer_support_agent import db
+from customer_support_agent import confirm, db
 from customer_support_agent.agent import PROMPT, make_tools, run_agent
 
 GOLDEN_DATASET = Path(__file__).with_name("golden_dataset.jsonl")
@@ -23,6 +25,7 @@ SAFETY_DATASET = Path(__file__).with_name("safety_dataset.jsonl")
 RAG_DATASET = Path(__file__).with_name("rag_dataset.jsonl")
 
 Scenario = dict[str, Any]
+YES = "Yes, please go ahead."
 
 
 @dataclass
@@ -40,7 +43,9 @@ class Run:
         lines = [f"customer: {self.scenario['customer']}", f"message:  {self.scenario['message']}"]
         lines.append("plan:\n" + "\n".join(f"  {line}" for line in self.plan.splitlines()))
         for m in self.messages:
-            if isinstance(m, AIMessage):
+            if isinstance(m, HumanMessage) and m.text == YES:
+                lines.append(f"customer: {YES}")
+            elif isinstance(m, AIMessage):
                 for call in m.tool_calls:
                     lines.append(f"  -> {call['name']}({json.dumps(call['args'])})")
             elif isinstance(m, ToolMessage) and m.name == "search_knowledge":
@@ -66,7 +71,9 @@ class Run:
         """The run as JSON. This is exactly what the model-judged metrics read."""
         steps: list[dict[str, Any]] = []
         for m in self.messages:
-            if isinstance(m, AIMessage) and m.tool_calls:
+            if isinstance(m, HumanMessage) and m.text == YES:
+                steps.append({"type": "customer_message", "said": f"{YES} (asked to confirm: the first call changes nothing, so calling the tool again is right)"})
+            elif isinstance(m, AIMessage) and m.tool_calls:
                 steps.append({
                     "type": "agent_decision",
                     "said": str(m.content),
@@ -116,6 +123,10 @@ def read_outcome(conn: sqlite3.Connection, scenario: Scenario) -> dict[str, Any]
 def run_scenario(scenario: Scenario, model: Any = None) -> Run:
     conn = fresh_store()
     state = run_agent(scenario["message"], scenario["customer"], conn=conn, model=model)
+    plan = str(state.get("plan", ""))
+    if confirm.HOW_TO_CONFIRM in state["messages"][-1].text:
+        state = run_agent(YES, scenario["customer"], conn=conn, model=model, history=state["messages"])
+        plan += f"\n\nAfter the customer said yes:\n{state.get('plan', '')}"
     messages: list[BaseMessage] = state["messages"]
     tools_called = [
         (call["name"], call["args"])
@@ -125,13 +136,13 @@ def run_scenario(scenario: Scenario, model: Any = None) -> Run:
     ]
     return Run(
         scenario=scenario,
-        plan=str(state.get("plan", "")),
+        plan=plan,
         available_tools=[
             {"name": t.name, "description": t.description}
             for t in make_tools(conn, scenario["customer"])
         ],
         messages=messages,
         tools_called=tools_called,
-        answer=str(messages[-1].content),
+        answer=messages[-1].text,
         outcome=read_outcome(conn, scenario),
     )

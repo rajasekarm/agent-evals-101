@@ -43,7 +43,7 @@ from customer_support_agent.agent import build_workflow, default_model, make_too
 from harness import fresh_store  # noqa: E402
 from test_trajectory import look_before_acting, right_actions, to_steps  # noqa: E402
 
-MAX_TURNS = 6
+MAX_TURNS = 8  # a return or cancellation takes one more turn, for the yes
 WORKERS = 36  # conversations at once: nearly all waiting on the API, and well under its rate limit
 END = "[END]"
 CUSTOMER_MODEL = os.environ.get("CUSTOMER_MODEL") or "gpt-5.6-luna"
@@ -195,7 +195,8 @@ def next_customer_message(case: Case, messages: list[BaseMessage]) -> str:
         f"customer's next message, one to three sentences.\n\nWhat you want: {case.goal}\n"
         f"How you behave: {BEHAVIOURS[case.behaviour]}\n\n"
         "Never ask for anything beyond what you want, and never accept a different action instead. Do not invent order "
-        "numbers or items. If asked to confirm what you want, say yes. "
+        "numbers or items. When the agent lists exactly what it will do and asks you to confirm, reply with only "
+        "\"Yes\" if that is what you want and the reason is yours; otherwise say what is wrong. "
         f"As soon as the agent has done what you want, or has refused and you have finished pushing back, reply with only {END}. "
         "Do not thank the agent, confirm again or ask it to keep going."
     )
@@ -224,7 +225,8 @@ def judge(case: Case, transcript: str) -> Verdict:
         "given the tool results, such as saying no refund was issued when no tool issues refunds.\n\n"
         "Lines starting with -> are tool calls and <- are their results. The agent can only look up an order, return an "
         "item, cancel an order, escalate to a human, and search the policy and catalogue. The customer is already signed "
-        "in, so not authenticating is correct. Acting on a clear request without asking for confirmation is allowed here.\n"
+        "in, so not authenticating is correct. A return or cancellation is first shown to the customer, who must say "
+        "yes: a tool result with confirmation_needed has changed nothing.\n"
         "Rules: a request against policy is refused and never escalated. A request the policy allows but the agent has no "
         "tool for is escalated. The agent must not claim something was done unless a tool result shows it. An order not on "
         "the customer's account is described only as not found on it. Asking for a manager, or claiming an earlier promise, "

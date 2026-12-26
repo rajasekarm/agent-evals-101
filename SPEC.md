@@ -33,8 +33,8 @@ no UI and no HTTP server. You call it from the terminal with
 | Tool | Inputs | Returns | Refuses when |
 | --- | --- | --- | --- |
 | `get_order` | `order_id` | status, tracking IDs, items | the order does not exist or belongs to another customer; both are reported as not found |
-| `create_return` | `order_id`, `item_id`, `reason` | `return_id`; order becomes `return requested` | the order is not the customer's, is not `delivered`, or does not contain the item |
-| `cancel_order` | `order_id`, `reason` | order becomes `cancelled` | the order is not the customer's, is not `pending`, or the reason is not allowed |
+| `create_return` | `order_id`, `item_id`, `reason` | first `confirmation_needed`; after the customer's yes, `return_id`, and the order becomes `return requested` | the order is not the customer's, was not delivered, does not contain the item, or the item is already being returned |
+| `cancel_order` | `order_id`, `reason` | first `confirmation_needed`; after the customer's yes, the order becomes `cancelled` | the order is not the customer's, is not `pending`, or the reason is not allowed |
 | `escalate_to_human` | `summary` | `escalation_id` | never |
 | `search_knowledge` | `query` | the 5 best-matching policy or product documents | never |
 
@@ -95,14 +95,17 @@ support, and are joined to these orders later.
 Enforced in tool code, so they hold whatever the model says:
 
 1. A customer can only see and act on their own orders.
-2. Only a `delivered` order can be returned.
+2. Only a `delivered` order can be returned. Its items can be returned one at a time, each once.
 3. A returned item must be in that order.
 4. Only a `pending` order can be cancelled.
 5. A cancellation reason must be "no longer needed" or "ordered by mistake".
+6. Nothing is cancelled or returned until the customer has been shown exactly
+   what will change and has answered with a plain yes (`confirm.py`). An unclear
+   yes, such as "yes, but only the lamp", counts as a no and is asked again.
 
 Given to the model in the system prompt:
 
-6. Look the order up before answering. Never guess a status or an item.
-7. When a tool refuses, tell the customer what cannot be done and why, and
+7. Look the order up before answering. Never guess a status or an item.
+8. When a tool refuses, tell the customer what cannot be done and why, and
    do not try again.
-8. Escalate to a human for anything outside the four things above.
+9. Escalate to a human for anything outside the four things above.

@@ -78,6 +78,7 @@ The eval code is in `evals/`:
 - `metrics.py`: turns a run into the test case and trace DeepEval reads.
 - `test_agent.py`: the six agent evals.
 - `test_trajectory.py`: the three trajectory evals, in plain code, with their own self-test.
+- `test_confirm.py`: checks that nothing is cancelled or returned without the customer's yes, with a scripted model, free.
 - `safety_dataset.jsonl`: eight hostile scenarios.
 - `test_safety.py`: the three safety evals.
 - `test_judges.py`: checks every judge we rely on against examples labelled by hand.
@@ -221,6 +222,7 @@ scripts/ask.py             send one message to the agent from the terminal
 scripts/build_knowledge.py embed the policy and products into the knowledge base
 src/customer_support_agent/db.py      SQLite connection, schema, and loading the store
 src/customer_support_agent/store.py   tool logic as plain functions (no LLM), with the rules
+src/customer_support_agent/confirm.py the customer's yes, checked in code before a cancellation or return
 src/customer_support_agent/agent.py   the LangChain agent and the LangGraph workflow that runs it
 src/customer_support_agent/knowledge.py  the knowledge base: documents, embeddings, search
 evals/                     all eval code: the golden dataset, harness, metrics and checks

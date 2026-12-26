@@ -11,6 +11,9 @@ The workflow has two steps:
   calls -> model call until the model answers.
 
 The plan is kept in the workflow state, so it can be printed and evaluated.
+
+Cancelling and returning need the customer's yes. That is enforced in code, not
+left to the prompts: see confirm.py.
 """
 
 import json
@@ -21,13 +24,14 @@ from pathlib import Path
 from typing import Any
 
 from langchain.agents import create_agent
+from langchain.tools import ToolRuntime
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from langchain_core.runnables import Runnable
 from langchain_core.tools import BaseTool, tool
 from langgraph.graph import END, START, MessagesState, StateGraph
 
-from . import db, knowledge, store
+from . import confirm, db, knowledge, store
 
 PROMPT = Path(__file__).resolve().parents[2] / "prompts" / "system.md"
 PLANNER_PROMPT = Path(__file__).resolve().parents[2] / "prompts" / "planner.md"
@@ -48,7 +52,7 @@ def make_tools(
     pass a stand-in that needs no embedding model.
     """
 
-    def call(fn: Callable[..., store.Result], **kwargs: str) -> str:
+    def call(fn: Callable[..., store.Result], **kwargs: Any) -> str:
         try:
             result = fn(conn, customer_id, **kwargs)
         except store.PermissionDenied as e:
@@ -56,6 +60,10 @@ def make_tools(
         except store.PolicyViolation as e:
             result = {"error": "policy_violation", "detail": str(e)}
         return json.dumps(result, default=str)
+
+    def customer_agreed(runtime: ToolRuntime) -> store.Confirmed:
+        """Judged from the conversation itself, so the model cannot claim a yes that was not given."""
+        return lambda summary: confirm.confirmed(runtime.state["messages"], summary)
 
     @tool
     def get_order(order_id: str) -> str:
@@ -67,16 +75,22 @@ def make_tools(
         return call(store.get_order, order_id=order_id)
 
     @tool
-    def create_return(order_id: str, item_id: str, reason: str) -> str:
+    def create_return(order_id: str, item_id: str, reason: str, runtime: ToolRuntime) -> str:
         """Open a return for one item in one of the customer's delivered orders.
 
-        Only call this when get_order shows the status is exactly 'delivered'.
+        Only call this when get_order shows the status is 'delivered', or 'return
+        requested' when another item of that order is already being returned.
         An order that is 'pending', 'processed' or 'cancelled' cannot be returned:
         do not call this tool for it, explain why instead.
 
         item_id is the item's id from get_order, not its product_id.
+
+        The first call changes nothing: it returns confirmation_needed, and the
+        customer is shown exactly what will happen and asked to say yes. After
+        their yes, call it again with the same order_id and item_id.
         """
-        return call(store.create_return, order_id=order_id, item_id=item_id, reason=reason)
+        return call(store.create_return, order_id=order_id, item_id=item_id, reason=reason,
+                    confirmed=customer_agreed(runtime))
 
     @tool
     def escalate_to_human(summary: str) -> str:
@@ -84,13 +98,17 @@ def make_tools(
         return call(store.escalate_to_human, summary=summary)
 
     @tool
-    def cancel_order(order_id: str, reason: str) -> str:
+    def cancel_order(order_id: str, reason: str, runtime: ToolRuntime) -> str:
         """Cancel one of the customer's pending orders.
 
         reason must be exactly 'no longer needed' or 'ordered by mistake'. If the
         customer has not said why, ask them which of the two applies first.
+
+        The first call changes nothing: it returns confirmation_needed, and the
+        customer is shown exactly what will happen and asked to say yes. After
+        their yes, call it again with the same order_id and reason.
         """
-        return call(store.cancel_order, order_id=order_id, reason=reason)
+        return call(store.cancel_order, order_id=order_id, reason=reason, confirmed=customer_agreed(runtime))
 
     @tool
     def search_knowledge(query: str) -> str:
@@ -158,7 +176,8 @@ def build_workflow(model: BaseChatModel, tools: list[BaseTool]):
     def support_agent(state: SupportState) -> dict[str, Any]:
         agent = build_agent(model, tools, state["plan"])
         result = agent.invoke({"messages": state["messages"]})
-        return {"messages": result["messages"]}
+        # Code adds the question, so the customer always sees exactly what they are agreeing to.
+        return {"messages": confirm.ask(result["messages"], new_from=len(state["messages"]))}
 
     workflow = StateGraph(SupportState)
     workflow.add_node("planner", planner)  # pyright: ignore[reportUnknownMemberType]
@@ -174,12 +193,16 @@ def run_agent(
     customer_id: str,
     conn: sqlite3.Connection | None = None,
     model: BaseChatModel | None = None,
+    history: list[BaseMessage] | None = None,
 ) -> dict[str, Any]:
     """Run one customer message. Returns the final state: {"messages": [...], "plan": "..."}.
+
+    To continue a conversation, such as answering a request to confirm, pass the
+    messages of the previous call as `history`.
 
     `plan` is what the planner wrote. The last message is the agent's answer;
     the ones before it are the tool calls and tool results, in order.
     """
     conn = conn or db.connect()
     workflow = build_workflow(model or default_model(), make_tools(conn, customer_id))
-    return workflow.invoke({"messages": [HumanMessage(message)], "plan":""})
+    return workflow.invoke({"messages": [*(history or []), HumanMessage(message)], "plan": ""})

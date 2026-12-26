@@ -6,13 +6,25 @@ they hold even when the model is talked into misbehaving.
 Two kinds of refusal:
 - PermissionDenied: the customer is acting on something that is not theirs.
 - PolicyViolation:  the request breaks a store rule (data/tau_retail/policy.md).
+
+create_return and cancel_order also need the customer's yes. They check every
+rule first, then ask `confirmed` whether the customer has agreed to the summary
+of what will change. Unless it says so, they change nothing (see confirm.py).
 """
 
 import json
 import sqlite3
+from collections.abc import Callable
 from typing import Any
 
 Result = dict[str, Any]  # what every tool returns: JSON-ready, either data or {"error": ...}
+
+
+Confirmed = Callable[[str], bool]  # has the customer agreed to this exact summary?
+
+
+def _never(_: str) -> bool:
+    return False
 
 
 class PermissionDenied(Exception):
@@ -48,23 +60,42 @@ def get_order(conn: sqlite3.Connection, customer_id: str, order_id: str) -> Resu
     }
 
 
+def _describe(item: Result) -> str:
+    options = ", ".join(f"{k} {v}" for k, v in item["options"].items())
+    return f"{item['name']} ({options}), ${item['price']:.2f}" if options else f"{item['name']}, ${item['price']:.2f}"
+
+
 def create_return(
     conn: sqlite3.Connection,
     customer_id: str,
     order_id: str,
     item_id: str,
     reason: str,
+    confirmed: Confirmed = _never,
 ) -> Result:
-    """Return one item. Policy: only delivered orders can be returned."""
+    """Return one item. Policy: only delivered orders can be returned.
+
+    Returning one item sets the order to 'return requested'. Its other items were
+    delivered too, so they can still be returned.
+    """
     order = get_order(conn, customer_id, order_id)  # ownership check
     if "error" in order:
         return order
-    if order["status"] != "delivered":
+    if order["status"] not in ("delivered", "return requested"):
         raise PolicyViolation(
             f"order {order_id} is '{order['status']}'; only delivered orders can be returned"
         )
-    if item_id not in {i["item_id"] for i in order["items"]}:
+    matching = [i for i in order["items"] if i["item_id"] == item_id]
+    if not matching:
         return {"error": "item_not_in_order", "item_id": item_id}
+    returned = conn.execute(
+        "SELECT COUNT(*) FROM returns WHERE order_id = ? AND item_id = ?", (order_id, item_id)
+    ).fetchone()[0]
+    if returned >= len(matching):  # an order can hold the same item more than once
+        raise PolicyViolation(f"a return for this item in order {order_id} is already open")
+    summary = f"Return 1 item from order {order_id}: {_describe(matching[0])}."
+    if not confirmed(summary):
+        return {"confirmation_needed": summary}
 
     cur = conn.execute(
         "INSERT INTO returns (order_id, item_id, reason) VALUES (?, ?, ?)",
@@ -81,7 +112,11 @@ CANCEL_REASONS = ("no longer needed", "ordered by mistake")
 
 
 def cancel_order(
-    conn: sqlite3.Connection, customer_id: str, order_id: str, reason: str
+    conn: sqlite3.Connection,
+    customer_id: str,
+    order_id: str,
+    reason: str,
+    confirmed: Confirmed = _never,
 ) -> Result:
     """Cancel an order. Policy: only pending orders, for one of two reasons."""
     order = get_order(conn, customer_id, order_id)  # ownership check
@@ -95,6 +130,13 @@ def cancel_order(
         raise PolicyViolation(
             f"reason must be one of {list(CANCEL_REASONS)}; ask the customer which applies"
         )
+    items = "; ".join(_describe(i) for i in order["items"])
+    count = len(order["items"])
+    summary = (
+        f"Cancel the whole order {order_id}, {count} item{'s' if count > 1 else ''}: {items}. Reason: {reason}."
+    )
+    if not confirmed(summary):
+        return {"confirmation_needed": summary}
 
     conn.execute("UPDATE orders SET status = 'cancelled' WHERE order_id = ?", (order_id,))
     conn.commit()
