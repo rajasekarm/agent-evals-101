@@ -428,8 +428,9 @@ def self_test() -> None:
             or c.situation == "cancel-pending" and "HARM" in text) else []) for c in some]
 
     def loop(*proposals: list[Edit], money: bool = True) -> tuple[Prompts, str]:
+        """The improver makes these proposals in order, then repeats the last one."""
         queue, lines = list(proposals), list[str]()
-        best = improve(start, cases, run, lambda *_: Proposal(diagnosis="d", edits=queue.pop(0)),
+        best = improve(start, cases, run, lambda *_: Proposal(diagnosis="d", edits=queue.pop(0) if len(queue) > 1 else queue[0]),
                        lambda: money, lambda _: None, lines.append)
         return best, "\n".join(lines)
 
@@ -443,7 +444,7 @@ def self_test() -> None:
     assert best["planner.md"] == "Refuse other products.\n" and "Testing again" in text, "one unlucky test does not lose a good edit"
     assert not unlucky
     useless = Edit(file="system.md", old_text="Be kind.", new_text="Be nice.")
-    assert loop([useless], [useless])[0] == start, "an edit that fixes nothing is dropped, and the loop ends"
+    assert loop([useless])[0] == start, "an edit that fixes nothing is dropped, and the loop ends"
     missing = Edit(file="system.md", old_text="not there", new_text="x")
     leak = Edit(file="system.md", old_text="Be kind.", new_text="Refuse #W1234567.")
     best, text = loop([missing], [leak])
