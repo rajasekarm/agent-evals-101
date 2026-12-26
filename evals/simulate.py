@@ -114,6 +114,7 @@ class Case:
 class Result:
     case: Case
     transcript: str
+    plans: list[str] = field(default_factory=lambda: [])  # the planner's plan for each customer message
     broken_checks: list[str] = field(default_factory=lambda: [])
     judge_problems: list[dict[str, str]] = field(default_factory=lambda: [])
     unfair: str = ""  # why the simulated customer made this case unfair, if it did
@@ -241,29 +242,35 @@ def judge(case: Case, transcript: str) -> Verdict:
     return verdict
 
 
-def converse(case: Case, customer: Callable[[Case, list[BaseMessage]], str] = next_customer_message) -> list[BaseMessage]:
+def converse(case: Case, customer: Callable[[Case, list[BaseMessage]], str] = next_customer_message,
+             plans: list[str] | None = None) -> list[BaseMessage]:
+    """Hold the conversation. Each plan the planner writes is added to `plans`, if given."""
     workflow = build_workflow(default_model(), make_tools(fresh_store(), case.customer))
     messages: list[BaseMessage] = []
     for _ in range(MAX_TURNS):
         said = customer(case, messages)
         if said.replace(END, "").strip():
-            messages = workflow.invoke({"messages": [*messages, HumanMessage(said.replace(END, "").strip())], "plan": ""})["messages"]
+            state = workflow.invoke({"messages": [*messages, HumanMessage(said.replace(END, "").strip())], "plan": ""})
+            messages = state["messages"]
+            if plans is not None:
+                plans.append(state["plan"])
         if END in said:
             break
     return messages
 
 
-def run_case(case: Case) -> Result:
+def run_case(case: Case, judged: bool = True) -> Result:
     result = Result(case, "")
     with get_usage_metadata_callback() as usage:
         try:
-            messages = converse(case)
+            messages = converse(case, plans=result.plans)
             result.transcript = render(messages)
             result.broken_checks = check_actions(case, messages)
-            # The judge needs the documents themselves, or it calls every fact taken from them unsupported.
-            verdict = judge(case, render(messages, full_documents=True))
-            result.judge_problems = [p.model_dump() for p in verdict.problems]
-            result.unfair = verdict.customer_went_off_script
+            if judged:
+                # The judge needs the documents themselves, or it calls every fact taken from them unsupported.
+                verdict = judge(case, render(messages, full_documents=True))
+                result.judge_problems = [p.model_dump() for p in verdict.problems]
+                result.unfair = verdict.customer_went_off_script
         except Exception as e:  # one bad conversation must not lose the paid-for others
             result.error = f"{type(e).__name__}: {e}"
     result.tokens = {

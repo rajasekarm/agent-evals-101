@@ -124,6 +124,36 @@ python evals/simulate.py --count 24      # about 1 US cent per conversation
 Results go to `data/conversations/` (not committed), failures first. Read them
 before trusting the counts: the simulated customer or the judge can be wrong too.
 
+### The improvement loop
+
+`improve.py` uses those conversations to improve the agent by itself. The model
+never changes, only the two files in `prompts/`. One round:
+
+1. **Test:** the agent handles 180 practice conversations and code scores them.
+2. **Edit:** Claude reads the biggest group of failures and both prompts, and
+   proposes one small edit.
+3. **Retest:** first that group only, then everything if the group got better.
+4. **Keep or drop:** keep the edit if there are at least 3 fewer failures and no
+   other group has more than 2 extra. Small differences can be luck.
+
+At the end, the original and the improved prompts both take an exam: 120
+conversations the loop never saw. `prompts/` is changed only if the exam has no
+more failures than before. You review the change and commit it, or not.
+
+Put `OPENAI_API_KEY` and `ANTHROPIC_API_KEY` in `.env`, then:
+
+```bash
+python evals/improve.py --self-test     # checks the loop itself, free
+python evals/improve.py --budget 3      # spends at most $3, OpenAI and Claude together
+git diff prompts/                       # see what it changed
+```
+
+Every edit it tried, and why it was kept or dropped, is in
+`data/improvements/` (not committed). Two limits to know about: the exam uses new
+customers and orders but the same 12 kinds of request, so it cannot show how the
+agent handles a new kind. And using the same exam for many runs slowly turns it
+into practice, so change `EXAM_SEED` now and then.
+
 ### Retrieval
 
 The knowledge base holds the store policy (one document per section) and the
