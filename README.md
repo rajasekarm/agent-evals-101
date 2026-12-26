@@ -236,6 +236,7 @@ python scripts/ask.py --steps --customer <user_id> "..."   # also show tool call
 
 ```
 SPEC.md                    what the agent does, its tools, data and rules
+IMPROVEMENT.md             how the agent got better, step by step, with the scores
 prompts/system.md          the agent's system prompt
 prompts/planner.md         the planner's prompt
 data/tau_retail/           db.json and policy.md from tau-bench (see NOTICE.md)

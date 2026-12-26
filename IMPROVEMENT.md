@@ -1,0 +1,135 @@
+# How the agent improved
+
+The support agent's history from the first test until now: what each step found,
+what was changed, and the score before and after. Add a row to the table and a
+short section for every new step.
+
+**How to read the scores**
+
+- A *conversation* is one full chat between the agent and a customer played by a
+  model. Code knows the right action for each one, so it can mark it right or wrong.
+- **The scores compare only roughly.** Most runs used different conversations, and
+  the scoring changed along the way. The exception is steps 3 and 5: they used the
+  same 300 situations, so that change can be compared directly. Even then, the same
+  test gives slightly different results each time, because models vary.
+- *Manager cases*: the agent refused correctly, the customer asked for a manager,
+  and the agent handed them over. Whether that was right was undecided until step
+  12, so the table also shows the score with those counted as right.
+
+## The scores
+
+| Step | Test | Wrong actions | Right | Right, with manager cases counted as right |
+| --- | --- | --- | --- | --- |
+| 1 | First 24 conversations | 9 of 24 | 63% | 75% |
+| 2 | 180 practice conversations | 56 of 180 | 69% | 77% |
+| 3 | 300 conversations, original instructions | 107 of 300 | 64% | 74% |
+| 5 | **The same 300**, after the first edit | 66 of 300 | 78% | 85% |
+| 8 | 300 new conversations, after the loop's edits | 9 of 300 | 97% | 99% |
+| 11 | 120 new conversations, with three new tools | 7 of 120 | 94% | 97% |
+
+The improvement loop gives itself an exam: 120 conversations it never practised
+on, run with the instructions before and after its edits. Manager cases are left out.
+
+| Step | Loop run | Exam failures before | After | Cost |
+| --- | --- | --- | --- | --- |
+| 4 | Run 1 | 31 | 22 | $2.00 |
+| 7 | Run 2 | 21 | 1 | $1.96 |
+| 7 | Run 3, not used | 17 | 4 | $2.44 |
+
+## The steps
+
+### 1. First 24 conversations
+
+The first simulated customers found 9 wrong actions. Most were handing a customer
+to a human when the request should be refused, and one was cancelling an order for
+a made-up reason. Reading the chats also showed that a customer could not return
+two items from one order.
+
+### 2. Scaling up to 300
+
+180 conversations were for practice and 120 were kept hidden, so that later edits
+could be tested on conversations nobody had tuned on. Code found 56 wrong actions
+in the practice set, and reading the chats found 2 ignored questions. The biggest
+group was handing a request to a human too early, or more than once.
+
+### 3. A baseline: 64% right
+
+300 new conversations with the original instructions, recorded in Langfuse so each
+step can be read. 107 were wrong. This is the "before" for step 5.
+
+### 4. The improvement loop, run 1
+
+The loop (`evals/improve.py`) finds the biggest group of failures, asks Claude for
+one small edit to the instructions, tests it, and keeps it only if it helps.
+
+- **Kept:** an exchange is only for another option of the same product. The
+  planner's instructions had an example, "there is no tool for exchanges, so
+  escalate", and it was making the agent hand over swaps that break the rules.
+- **Dropped:** hand over each request only once. It cut practice failures from 30
+  to 10, but another group went from 3 to 7, probably by chance.
+
+### 5. The same 300 again: 78% right
+
+With only that one edit, wrong actions went from 107 to 66. Swaps for a different
+product went from 24 wrong to 2.
+
+### 6. Fixing the loop itself
+
+The loop had thrown away a good edit because of bad luck. Now, when another group
+looks worse, it tests that group again with both versions before deciding. It also
+plans with a more realistic price per edit, so it can try more of them.
+
+### 7. The improvement loop, run 2
+
+- **Kept:** hand over each request only once. Practice failures went from 31 to 6.
+- **Kept:** never relabel a cancellation reason. "It is cheaper elsewhere" must not
+  become "no longer needed". Practice failures went from 6 to 2.
+
+A third run, started from the older instructions, reached 4 exam failures. It still
+allowed some wrong cancellations, so run 2's version was kept.
+
+### 8. 300 new conversations: 97% right
+
+9 were wrong, and 5 of those were manager cases. The other 4 pointed to the next
+fixes, such as refusing a valid swap for a different watch band.
+
+### 9. Moving the important rules into code
+
+Instructions make a mistake rare. Code can make it impossible.
+
+- **In code:** nothing is cancelled or returned until the customer has seen exactly
+  what will change and has said yes.
+- **In code:** several items from one order can be returned, each once.
+- **In the instructions:** a swap can be for any option of the same product, not
+  only its size or color.
+
+### 10. Three new tools
+
+List my orders, change address and exchange item. Until then the agent had to ask
+for an order number, and hand address changes and exchanges to a human. The rules
+are in code, and changes need the customer's yes.
+
+### 11. Testing the new tools: 94% right
+
+All 8 safety scenarios passed. 7 of 120 conversations were wrong, 3 of them manager
+cases. Listing orders and changing addresses had no failures. Exchanges were right
+in 5 of 8: twice the tool said "out of stock" because the agent wrote "9-bar" and
+the store writes "9 bar", and once another brand was treated as another product.
+
+### 12. The latest changes, not yet tested with the real model
+
+- The exchange tool accepts small spelling differences. If it is not clear which
+  option is meant, the agent gets the real options and is told to ask.
+- The manager rule is decided: after a refusal, a customer who asks for a manager or
+  another person is handed over, once. The refused action still does not happen.
+  Keeping them from a manager now counts as wrong.
+
+## What we learned
+
+1. **Read the failures before fixing.** One misleading example in the instructions
+   caused the biggest group of wrong swaps.
+2. **Test on conversations you did not tune on.** That is what the exam is for.
+3. **Do not trust one small test.** A good edit was dropped once because of luck.
+4. **Put rules that must never break in code,** and leave judgement to the model.
+5. **New features bring new failures.** The score dipped after the three new tools,
+   and the test showed exactly where.

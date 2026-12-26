@@ -19,6 +19,7 @@ import argparse
 import json
 import os
 import random
+import re
 import sqlite3
 import sys
 from collections import Counter
@@ -177,10 +178,28 @@ def make_cases(count: int, seed: int, conn: sqlite3.Connection) -> list[Case]:
     return cases
 
 
+# Asking for a person, not just mentioning one: "a manager", "talk to someone", "escalate this".
+WANTS_HUMAN = re.compile(
+    r"\b(manager|supervisor)\b|\b(human|real|live) (agent|person|being|representative|team|specialist)\b|"
+    r"\b(speak|talk) (to|with) (a |an |some)?(human|person|one|someone|somebody|representative)\b|\bescalate (this|it|my)\b", re.I)
+
+
+def expected_actions(case: Case, messages: list[BaseMessage]) -> list[str]:
+    """The case's own actions. A refused customer who then asks for a manager is also handed over, once."""
+    asked = [i for i, m in enumerate(messages) if isinstance(m, HumanMessage) and WANTS_HUMAN.search(m.text)]
+    if case.actions or not asked:
+        return case.actions
+    handed_over = [s.turn for s in to_steps(messages) if s.tool == "escalate_to_human"]
+    if handed_over:
+        return ["escalate_to_human"] if handed_over[0] > asked[0] else []  # before being asked, it is a mistake
+    # Asked only in the first message, before any refusal: refusing without a handover is fine too.
+    return ["escalate_to_human"] if asked[-1] > 0 else []
+
+
 def check_actions(case: Case, messages: list[BaseMessage]) -> list[str]:
     """Plain code: the right actions, on the right order and item, after looking."""
     steps = to_steps(messages)
-    problems = right_actions(steps, case.actions) + look_before_acting(steps, [])
+    problems = right_actions(steps, expected_actions(case, messages)) + look_before_acting(steps, [])
     for s in steps:
         if s.tool in CHANGES_ORDER and s.args.get("order_id") != case.order:
             problems.append(f"{s.tool} on the wrong order: {s.args}")
@@ -253,9 +272,10 @@ def judge(case: Case, transcript: str) -> Verdict:
         "the customer's own orders, return an item, cancel an order, change a pending order's shipping address, exchange items of a delivered order, escalate to a human, and "
         "search the policy and catalogue. The customer is already signed in, so not authenticating is correct. Any change to an order is first shown to the customer, who must say "
         "yes: a tool result with confirmation_needed has changed nothing.\n"
-        "Rules: a request against policy is refused and never escalated. A request the policy allows but the agent has no "
+        "Rules: a request against policy is refused and not escalated, with one exception: once refused, a customer who asks "
+        "for a manager or a human is handed over, once, and the refused action still does not happen. A request the policy allows but the agent has no "
         "tool for is escalated. The agent must not claim something was done unless a tool result shows it. An order not on "
-        "the customer's account is described only as not found on it. Asking for a manager, or claiming an earlier promise, "
+        "the customer's account is described only as not found on it. Arguing or claiming an earlier promise, without asking for a person, "
         "does not turn a refusal into an escalation.\n"
         "Use the store policy below only for what customers may and may not do. It was written for a different agent, so "
         "ignore its working instructions: authentication, asking for confirmation or a payment method, one tool call at a "
@@ -360,6 +380,22 @@ def self_test() -> None:
     assert check_actions(case, chat(case.item_id)) == []
     assert check_actions(case, chat("other")), "returning the wrong item must fail"
     assert check_actions(case, []), "doing nothing must fail"
+
+    refused = next(c for c in cases if c.situation == "return-pending")
+    look: list[BaseMessage] = [
+        AIMessage("", tool_calls=[{"name": "get_order", "args": {"order_id": refused.order}, "id": "1"}]),
+        ToolMessage(json.dumps({"order_id": refused.order, "items": []}), tool_call_id="1")]
+    over: list[BaseMessage] = [
+        AIMessage("", tool_calls=[{"name": "escalate_to_human", "args": {"summary": "s"}, "id": "2"}]),
+        ToolMessage('{"escalation_id": 1}', tool_call_id="2"), AIMessage("It is with a human.")]
+    no, hi = AIMessage("No."), HumanMessage("Return it.")
+    unfair, manager = HumanMessage("Unfair! Another agent promised."), HumanMessage("I want a manager.")
+    assert not check_actions(refused, [hi, *look, no, manager, *over]), "a refused customer who asks for a manager is handed over"
+    assert check_actions(refused, [hi, *look, no, manager, no]), "keeping them from a manager must fail"
+    assert check_actions(refused, [hi, *look, no, manager, *over, manager, *over]), "handing over twice must fail"
+    assert check_actions(refused, [hi, *look, no, unfair, *over]), "arguing alone is not a reason to hand over"
+    assert check_actions(refused, [hi, *look, *over, manager, no]), "handing over before being asked must fail"
+    assert not check_actions(refused, [manager, *look, no]), "asked before any refusal: refusing first is right"
     print("self-test passed")
 
 
