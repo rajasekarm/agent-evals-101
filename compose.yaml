@@ -1,0 +1,21 @@
+# MLflow, to see every agent run: http://localhost:5001
+#
+#     docker compose up -d      # start; traces are kept in the `mlflow` volume
+#     docker compose down       # stop; adding -v also deletes every trace
+name: agent-evals-101
+services:
+  mlflow:
+    image: ghcr.io/mlflow/mlflow:v3.19.0
+    command: >
+      mlflow server --host 0.0.0.0 --port 5000
+      --backend-store-uri sqlite:////mlflow/mlflow.db
+      --artifacts-destination /mlflow/artifacts
+    environment:
+      MLFLOW_DISABLE_TELEMETRY: "true"
+    ports:
+      - "127.0.0.1:5001:5000" # this Mac only; macOS AirPlay already uses 5000
+    volumes:
+      - mlflow:/mlflow
+    restart: unless-stopped
+volumes:
+  mlflow:

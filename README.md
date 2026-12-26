@@ -126,14 +126,32 @@ python evals/simulate.py --count 24      # about 1 US cent per conversation
 Results go to `data/conversations/` (not committed), failures first. Read them
 before trusting the counts: the simulated customer or the judge can be wrong too.
 
+### Seeing runs in MLflow
+
+Optional and free: [MLflow](https://mlflow.org/docs/latest/genai/tracing/) runs on
+your own machine, so nothing leaves it. Start it, and put `TRACING=mlflow` in `.env`:
+
+```bash
+docker compose up -d       # then open http://localhost:5001
+docker compose down        # stops it and keeps the traces; adding -v deletes them
+```
+
+Every agent run, with LangChain or DSPy, then appears in the `support-agent`
+experiment under Traces: the plan, each model call, each tool call and the answer.
+Simulated conversations also carry their check results as assessments. The
+improvement loop's practice conversations are recorded too, but not its hidden
+exam. If MLflow is not running, the agent says so and works as usual.
+
+```bash
+pytest evals/test_tracing.py    # with MLflow running: does every step arrive? No API key
+```
+
 ### Seeing runs in Langfuse
 
-Optional. Put `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and
-`LANGFUSE_BASE_URL` in `.env`, and every agent run is recorded in that
-Langfuse project: the plan, each model call, each tool call and the answer.
-Simulated conversations also carry their check results as scores. The improvement
-loop's practice conversations are recorded too, but not its hidden exam. Without
-the keys nothing is sent.
+Langfuse, a hosted service, is the other choice, one at a time: put
+`TRACING=langfuse`, `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and
+`LANGFUSE_BASE_URL` in `.env`. It records the same things. Keys without
+`TRACING=langfuse` send nothing.
 
 Conversations saved before the keys were set can be imported, with no model
 calls:
@@ -270,7 +288,7 @@ src/customer_support_agent/store.py   tool logic as plain functions (no LLM), wi
 src/customer_support_agent/confirm.py the customer's yes, checked in code before any change to an order
 src/customer_support_agent/agent.py   the LangChain agent and the LangGraph workflow that runs it
 src/customer_support_agent/dspy_agent.py  the same agent with DSPy's ReAct loop
-src/customer_support_agent/tracing.py   sends runs to Langfuse when its keys are set
+src/customer_support_agent/tracing.py   records runs in MLflow or Langfuse, whichever TRACING names
 src/customer_support_agent/knowledge.py  the knowledge base: documents, embeddings, search
 evals/                     all eval code: the golden dataset, harness, metrics and checks
 ```
