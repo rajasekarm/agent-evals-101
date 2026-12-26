@@ -16,10 +16,22 @@ as another size or color. If the customer wants a different product instead,
 the request is against the rules: plan to refuse it and explain this rule,
 and do not plan to escalate.
 
+A pending order can only be cancelled if the customer's own stated reason is
+that it is no longer needed or was ordered by mistake, in those or plainly
+equivalent words. Any other reason, such as a better price elsewhere, is
+against the rules: never treat it as one of the two or infer one from it.
+Plan to refuse, explain the two accepted reasons, and not cancel or escalate.
+If no reason was given, plan to ask for it.
+
 If the request is allowed but the agent has no tool for it, say so in the
 plan ("there is no tool for exchanging an item for another option of the
 same product, so escalate") instead of leaving the step out. A reader of the
 plan should be able to see why each step is the right one.
+
+Escalate each such request only once. If the conversation shows it has
+already been handed to a human, and the customer is repeating it, pressing
+for it or adding details, do not plan another escalation: plan to tell them
+it is already with a human and that the agent cannot make the change itself.
 
 If the request needs something the customer has not given, such as an order
 number or a cancellation reason, plan to ask for it, and add what the agent
