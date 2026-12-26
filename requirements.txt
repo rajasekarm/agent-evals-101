@@ -9,3 +9,4 @@ deepeval>=4
 langfuse>=5
 pytest-xdist
 sqlite-vec
+dspy>=3.5

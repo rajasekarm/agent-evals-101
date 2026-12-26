@@ -12,6 +12,9 @@ The workflow has two steps:
 
 The plan is kept in the workflow state, so it can be printed and evaluated.
 
+With AGENT_FRAMEWORK=dspy, the second step runs DSPy's ReAct loop instead of
+`create_agent`: see dspy_agent.py. Everything else stays the same.
+
 Changing an order in any way needs the customer's yes, and a refused customer is handed to
 a human only if they asked for a person. Both are enforced in code, not left to the
 prompts: see confirm.py.
@@ -258,6 +261,14 @@ def default_model() -> BaseChatModel:
     )
 
 
+def framework() -> str:
+    """Which agent loop to run: 'langchain' (the default) or 'dspy'. Set it with AGENT_FRAMEWORK."""
+    name = os.environ.get("AGENT_FRAMEWORK") or "langchain"
+    if name not in ("langchain", "dspy"):
+        raise ValueError(f"AGENT_FRAMEWORK must be 'langchain' or 'dspy', not {name!r}")
+    return name
+
+
 class SupportState(MessagesState):
     """What the workflow carries: the conversation, plus the planner's plan."""
 
@@ -289,10 +300,14 @@ def build_workflow(model: BaseChatModel, tools: list[BaseTool]):
         return {"plan": str(reply.content)}
 
     def support_agent(state: SupportState) -> dict[str, Any]:
-        agent = build_agent(model, tools, state["plan"])
-        result = agent.invoke({"messages": state["messages"]})
+        if framework() == "dspy":
+            from . import dspy_agent  # only loaded when used: DSPy is slow to import
+
+            messages = dspy_agent.answer(model, tools, PROMPT.read_text(), state["plan"], state["messages"])
+        else:
+            messages = build_agent(model, tools, state["plan"]).invoke({"messages": state["messages"]})["messages"]
         # Code adds the question, so the customer always sees exactly what they are agreeing to.
-        return {"messages": confirm.ask(result["messages"], new_from=len(state["messages"]))}
+        return {"messages": confirm.ask(messages, new_from=len(state["messages"]))}
 
     workflow = StateGraph(SupportState)
     workflow.add_node("planner", planner)  # pyright: ignore[reportUnknownMemberType]
