@@ -280,7 +280,7 @@ New problems:
 from luck. Three runs per case would show more.
 
 **Tested three times on the same 73 cases with LangChain: 50, 56 and 53 right,** against 46 and 43
-before. All tools 38, 44 and 41 of 54; missing tool 12 of 19 each time. $1.87 for the three.
+before. All tools 38, 44 and 41 of 54; missing tool 12 of 19 each time. $2.13 for the three.
 
 - No false "done" was seen in the failed runs of cases 8 and 99. Each was right in only one run of three.
 - The refund cases (48, 84, 92) and case 23 were right every time.
@@ -300,7 +300,7 @@ The same agent, rules, tools and 73 cases, three runs each. Only the loop that c
 | Average, missing tool (19) | 12 | 13 |
 | Right in all three runs | 43 cases | 41 cases |
 | Never right | 12 cases | 12 cases |
-| Cost of three runs | $1.87 | $1.49 |
+| Cost of three runs | $2.13 | $1.64 |
 
 - **The gap of 2 is within luck:** one framework's own runs differ by up to 6.
 - **10 cases fail every time with both:** 5, 21, 44, 45, 52, 59, 76, 87, 88 and 109. The framework is
@@ -312,8 +312,45 @@ The same agent, rules, tools and 73 cases, three runs each. Only the loop that c
 - One conversation failed to finish in each set and counts as wrong: 8 with LangChain (the runaway
   reply), and 46 with DSPy (OpenAI's usage filter refused the prompt; it was right in the other two runs).
 - LangChain's cost includes about $0.16 for the runaway reply.
+- These costs were first given as $1.87 and $1.49. OpenAI charges 1.25 times the input price for text it
+  writes to its cache, and the scripts counted it at the plain price. The costs in earlier steps are too
+  low in the same way. The scripts are fixed.
 
 LangChain stays the default.
+
+### 21. A verifier did not raise the score, and the first tau2-bench exam
+
+The verifier checks that a change is what the customer asked for, before they are asked to say yes.
+First come code rules (`verifier.py`). With `VERIFIER=claude`, Claude Haiku 5.5 then looks at what the rules let
+through (`claude_check.py`). LangChain and Luna, on the 73 practice cases:
+
+| | No verifier | Code rules | Code rules and Claude |
+| --- | --- | --- | --- |
+| Right, each run | 50, 56, 53 | 56, 53, 51 | 53 |
+| **Average** | **53** | **53** | **53** |
+| Average, all tools (54) | 41 | 41 | 40 |
+| Average, missing tool (19) | 12 | 13 | 13 |
+
+- **The rules rarely spoke up:** in 9 of 219 conversations, and 6 of those ended right. Case 45 went from
+  never right to right in two runs of three.
+- **Claude objected in 4 of 73, and 3 of those ended wrong.** Two of the three (57 and 82) had been right
+  in at least 5 of the 6 earlier runs. One run is too few to say that Claude caused it.
+- On three saved runs, 41 of 219 conversations held a wrong change. The rules catch 7, Claude 6 more,
+  and 28 pass both.
+The setup for the exam was chosen from these scores alone: the code rules, because they are free and do no
+visible harm. Claude's check stays in the code, off by default.
+
+**The hidden exam, taken once** (39 cases, code rules, $0.30):
+
+| | Exam | Practice, code rules |
+| --- | --- | --- |
+| All tools | 8 of 18 (44%) | 75% |
+| Missing tool | 12 of 21 (57%) | 67% |
+| **Total** | **20 of 39 (51%)** | **73%** |
+
+The exam holds more of the harder missing-tool cases, but that is not the reason for the gap: the agent did
+much worse where it has every tool. The likely reason is that the fixes were made by reading practice
+failures. With only 18 such cases, luck plays a part too. This is the score to compare later exams with.
 
 ## What we learned
 

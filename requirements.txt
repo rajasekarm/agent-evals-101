@@ -1,5 +1,6 @@
 langchain
 langchain-openai
+langchain-anthropic>=1.9
 langgraph
 anthropic>=2
 datasets

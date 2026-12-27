@@ -21,6 +21,8 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.tools import BaseTool
 from langchain_core.utils.function_calling import convert_to_openai_tool
 
+from . import claude_check, verifier
+
 ROOT = Path(__file__).resolve().parents[2]
 PARTS = ["src", "requirements.txt", "data/tau_retail/db.json", "data/tau_retail/policy.md"]
 MODEL_SETTINGS = ["reasoning_effort", "temperature", "top_p", "max_tokens", "seed"]
@@ -58,7 +60,7 @@ def describe(
     commit, branch, code_changes = _code()
     # The improvement loop tries out prompts from a folder of its own, so the text is compared, not the file.
     changed = [name for name, text in prompts.items() if text != _committed(name)]
-    model_name = getattr(model, "model_name", None) or model._llm_type
+    model_name = getattr(model, "model_name", None) or getattr(model, "model", None) or model._llm_type
     # MLflow refuses these characters in a name, the dot of gpt-5.6 included.
     name = re.sub(r"""[/:.%"']""", "-", f"{framework}-{model_name}-{commit[:7]}")
     if code_changes or changed:
@@ -78,5 +80,6 @@ def describe(
         "tools": ", ".join(t.name for t in tools),
         "tools_hash": _hash(*(str(convert_to_openai_tool(t)) for t in tools)),  # their descriptions steer the model too
         "step_limit": str(step_limit),
+        "verifier": verifier.mode() + (f" ({claude_check.MODEL})" if verifier.mode() == "claude" else ""),
     }
     return name, params
