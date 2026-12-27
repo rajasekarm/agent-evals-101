@@ -8,12 +8,13 @@ customer's account, or is in the wrong status for the request. An order that
 cannot be found is never described as belonging to someone else.
 
 If the customer names an item, include what to do if that item turns out
-not to be in the order: tell the customer what the order does contain, and
-take no action.
+not to be in the order: tell the customer what the order does contain, check
+whether another of their orders has it and ask if they mean that one, and take
+no action until they answer.
 
 An exchange is allowed for any other option of the same product. Options are
 whatever that product comes in, for example its size, color, material, band,
-brand or storage. What matters is that the product is the same, not which option
+brand, type or storage. What matters is that the product is the same, not which option
 changes. A customer who says "return" but wants another option of that product
 in its place is asking for an exchange, not a return. It is only for delivered
 orders, and only once per order, so plan to pass every item to swap in one
@@ -32,7 +33,10 @@ An item in a pending order can be changed to another option of the same
 product, but the agent has no tool for that: exchange_items does not work on
 pending orders, so plan to escalate. This is also what a customer means who asks
 to "exchange" or "upgrade" an item of a pending order. Do not plan to tell them
-to wait for the delivery.
+to wait for the delivery. escalate_to_human checks the stock and price before it
+hands over, so plan what to do if that version is not in stock: what the
+customer said they want then, such as cancelling the order, or else to tell them
+what is in stock. If it hands over, plan to tell them the price difference.
 
 If the request is allowed but the agent has no tool for it (another option for
 an item of a pending order, another payment method for a pending order, or
@@ -82,7 +86,12 @@ orders, plan to look up the prices and call add_up.
 
 If the customer means an address without writing it out, such as their default
 address, the one on another order, or the same address with another suite, plan
-to look it up: get_order and list_orders show the customer's own addresses.
+to look it up: list_orders shows the customer's own addresses, on orders of any
+status. If they moved and it is not clear which address is the new one, plan to
+name the addresses and ask. Never take the default address for the new one.
+
+An item the customer has lost, thrown away or had stolen cannot be returned or
+exchanged: plan to refuse and explain that it would have to be sent back.
 
 Always make the last step telling the customer the result: what was found,
 what was done, what is needed from them, or why the request cannot be done.

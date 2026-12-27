@@ -352,6 +352,32 @@ The exam holds more of the harder missing-tool cases, but that is not the reason
 much worse where it has every tool. The likely reason is that the fixes were made by reading practice
 failures. With only 18 such cases, luck plays a part too. This is the score to compare later exams with.
 
+## Step 22: fix the known problems before the next loop
+
+We read the practice cases that failed in every run, and one more that failed in half of them. Three were
+mostly the test's doing, so we left those. The others came down to a few causes, each fixed in code where we could:
+
+| Cause | Cases | Fix |
+| --- | --- | --- |
+| Handed over without looking at stock or price | 88, 76, 44, 21 | `escalate_to_human` checks both. What is not in stock is not handed over, and the price difference and gift card balance come back with the handover. |
+| Took the default address for the new home | 109, 110 | If the customer moved and has several addresses, the verifier has the agent ask which one is new. |
+| Never opened the order with the address | 87 | `list_orders` shows where each order goes. |
+| Opened a return for a lost item | 31, 32 | Refused, for exchanges too. |
+| Said an item was not there, though another order had it | 31 | `get_order` also lists what the other orders hold. |
+| Showed the question twice | many | Code removes the model's own copy. |
+| Called another type a different product | 45 | One line in the instructions: only the tool decides that. |
+
+**Our own rule:** the store's policy does not mention lost items. We refuse, because a return has to be sent back.
+
+**Checked for free** by running the 876 saved practice conversations through the new code:
+
+- The lost-item rule stopped 9 returns, all of them wrong.
+- The address question came up 19 times: 17 wrong changes, and 2 right ones that would cost one extra question.
+- 47 replies showed the question twice. Now 1 does.
+- All 17 item changes that tau2-bench expects are still handed over.
+
+This shows what the code stops, not what the agent then does. Only a paid run can show the new score.
+
 ## What we learned
 
 1. **Read the failures before fixing.** One misleading example in the instructions

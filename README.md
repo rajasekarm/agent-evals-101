@@ -320,9 +320,10 @@ If it finds a problem, the agent gets the reason and asks the customer.
 | `which_item` | The customer has two laptops and did not say which, or asked for the more expensive one and gets the other |
 | `exchange_instead` | A return, when they wanted another version of the same product |
 | `payment_method` | They asked for the Visa, and the change uses the Mastercard |
+| `which_address` | They moved, and the agent took the old address for the new one |
 
-It is code, so it costs nothing. It does not judge what needs understanding, such as which of two
-addresses is the new home. For that there is a second step, off by default because it costs money:
+It is code, so it costs nothing. It does not judge what needs understanding: it asks which of two
+addresses is the new home, but cannot tell. For that there is a second step, off by default because it costs money:
 Claude Haiku 5.5 reads the conversation and says whether the change is what the customer asked for
 (`claude_check.py`). It is asked only when the rules found nothing. If it cannot be reached, the
 customer is asked to confirm as usual.

@@ -179,3 +179,22 @@ def test_the_change_goes_on_when_claude_fails(failure: Any, claude: Any, caplog:
     claude(failure)
     assert check("x", cancel("no longer needed"), "I don't need it.") is None
     assert "Claude did not check a change" in caplog.text
+
+
+def test_the_new_home_is_not_guessed() -> None:
+    """tau2-bench 109: the luggage already goes to the new home, and the default address is the old one."""
+    old = {"address1": "760 Elm Avenue", "address2": "Suite 564", "city": "Houston", "state": "TX", "zip": "77034"}
+    moved = "I moved to a new house. Update the order that was sent to my old address, and do not ask me for it."
+    call = "change_address", {"order_id": "#W1092119", **old}
+    assert check("sophia_martin_8570", call, moved) == "which_address"
+    assert check("sophia_martin_8570", call, "Send it to my default address") is None
+    assert check("sophia_martin_8570", call, "I moved to 760 Elm Avenue") is None
+    assert check("sophia_martin_8570", call, "I moved. Use the address on order #W1603792") is None
+    typed = "change_address", {"order_id": "#W1092119", **old, "address1": "1 Lake Road"}
+    assert check("sophia_martin_8570", typed, "I moved to a new house at 1 lake road") is None
+    # It asks once, also when the wrong address looks like no change at all.
+    same = "change_address", {"order_id": "#W1603792", **old}
+    reply = talk(fresh_store(), "sophia_martin_8570", [(moved, [same, "Which is new?"]), ("760 is old, the other is new", [
+        ("change_address", {"order_id": "#W1603792", "address1": "592 Elm Avenue", "address2": "Suite 978", "city": "Houston",
+                            "state": "TX", "zip": "77242"}), "ok"])])
+    assert HOW_TO_CONFIRM in reply and "to 592 Elm Avenue" in reply

@@ -8,6 +8,7 @@ workflow, tools and store run around it.
 
 import json
 from typing import Any
+from uuid import uuid4
 
 import pytest
 from langchain_core.language_models import BaseChatModel
@@ -65,7 +66,7 @@ class Scripted(BaseChatModel):
             if self.submits and isinstance(move, str):
                 move = ("submit", {"reply": move})
             reply = AIMessage(move) if isinstance(move, str) else AIMessage(
-                "", tool_calls=[{"name": move[0], "args": move[1], "id": f"call-{len(self.moves)}"}])
+                "", tool_calls=[{"name": move[0], "args": move[1], "id": f"call-{uuid4()}"}])
         return ChatResult(generations=[ChatGeneration(message=reply)])
 
 
@@ -392,8 +393,22 @@ def test_not_a_yes(text: str) -> None:
     assert not said_yes(text)
 
 
-def hand_over(reason: str = "customer_asked_for_a_person", order_id: str = "") -> tuple[str, dict[str, str]]:
-    return "escalate_to_human", {"reason": reason, "summary": "s", "order_id": order_id}
+def hand_over(reason: str = "customer_asked_for_a_person", order_id: str = "", **more: Any) -> tuple[str, dict[str, Any]]:
+    return "escalate_to_human", {"reason": reason, "summary": "s", "order_id": order_id, **more}
+
+
+def tool(customer: str, name: str, **args: Any) -> dict[str, Any]:
+    """What one tool returns, for tools that do not read the conversation."""
+    return json.loads(next(t for t in make_tools(fresh_store(), customer) if t.name == name).invoke(args))
+
+
+def other_version(conn: Any, order_id: str, available: int) -> dict[str, Any]:
+    """An item of the order, and the options of another version that is in stock, or is not."""
+    for i in conn.execute("SELECT item_id, product_id FROM order_items WHERE order_id = ?", (order_id,)):
+        for v in conn.execute("SELECT options FROM variants WHERE product_id = ? AND available = ? AND item_id != ?",
+                              (i["product_id"], available, i["item_id"])):
+            return {"item_id": i["item_id"], "new_options": json.loads(v["options"])}
+    raise AssertionError("no such version")
 
 
 def handovers(conn: Any) -> int:
@@ -415,7 +430,8 @@ def test_a_refused_customer_is_handed_over_only_when_they_ask(said: str, moves: 
 
 def test_what_the_policy_allows_is_still_handed_over_once() -> None:
     for reason in ("change_items_of_pending_order", "change_payment_of_pending_order"):
-        conn, move = fresh_store(), hand_over(reason, PENDING)
+        conn = fresh_store()
+        move = hand_over(reason, PENDING, items=[other_version(conn, PENDING, 1)])
         talk(conn, PENDING_OWNER, [("Change it", [move, "ok"]), ("Do it now, or get me a manager", [move, hand_over(), "ok"])])
         assert handovers(conn) == 1
         talk(conn, OWNER, [("Change it", [move, "ok"])])
@@ -445,6 +461,69 @@ def test_a_return_is_not_offered_for_another_item() -> None:
     assert offered("Return the Pet Bed, I bought an Office Chair instead")
     assert offered("Return the bed")
     assert offered("Return the Office Chair", "Yes")  # they said yes to "do you mean the Pet Bed?"
+
+
+def test_only_what_is_in_stock_is_handed_over() -> None:
+    """tau2-bench 88, 76, 44 and 21: handed over without looking at stock or price."""
+    def change(customer: str, order: str, *items: tuple[str, dict[str, str]]) -> tuple[dict[str, Any], int]:
+        conn = fresh_store()
+        result = store.escalate_to_human(conn, customer, "change_items_of_pending_order", "s", order,
+                                         [{"item_id": i, "new_options": o} for i, o in items])
+        return result, handovers(conn)
+
+    bookshelf, n = change("daiki_silva_2903", "#W8835847", ("8895454203", {"height": "4 ft"}))
+    assert bookshelf["error"] == "option_not_available" and n == 0
+    unclear, n = change("aarav_anderson_8794", "#W9300146", ("9190635437", {"price": "cheapest"}))
+    cheapest = unclear["in_stock"]["9190635437"][0]
+    assert unclear["error"] == "option_not_recognised" and n == 0 and cheapest["price"] == 135.24
+    lamp, n = change("aarav_anderson_8794", "#W9300146", ("9190635437", cheapest["options"]))
+    assert lamp["customer_gets_back"] == 17.99 and n == 1
+    which, n = change("ethan_garcia_1261", "#W9911714", ("9791469541", {}))
+    assert which["error"] == "say_which_version" and n == 0
+    shoes = next(v["options"] for v in which["in_stock"]["9791469541"] if v["item_id"] == "4107812777")
+    which, _ = change("ethan_garcia_1261", "#W9911714", ("1340995114", {}))
+    keyboard = next(v["options"] for v in which["in_stock"]["1340995114"] if v["item_id"] == "1421289881")
+    both, n = change("ethan_garcia_1261", "#W9911714", ("9791469541", shoes), ("1340995114", keyboard))
+    assert n == 1 and 44.08 in both["gift_cards_afterwards"].values()
+    assert change("ethan_garcia_1261", "#W9911714")[0]["error"] == "say_which_items"
+
+    # One handover per item, however often it is asked for. Another item of the order is a new request.
+    conn = fresh_store()
+    one = {"item_id": "9791469541", "new_options": shoes}
+    two = {"item_id": "1340995114", "new_options": keyboard}
+    first, more = (hand_over("change_items_of_pending_order", "#W9911714", items=i) for i in ([one], [one, two]))
+    talk(conn, "ethan_garcia_1261", [("Change my shoes", [first, "ok"]), ("Now!", [first, "ok"]), ("The keyboard too", [more, "ok"])])
+    assert handovers(conn) == 2
+
+
+def test_a_lost_item_cannot_be_returned() -> None:
+    def offered(*said: str, reason: str = "x") -> bool:
+        move = ("create_return", {**a_return()[1], "reason": reason})
+        return HOW_TO_CONFIRM in talk(fresh_store(), OWNER, [*[(s, ["ok"]) for s in said[:-1]], (said[-1], [move, "ok"])])
+    assert not offered("I just lost the pet bed. Can you refund it?")
+    assert not offered("Can I return my pet bed? I lost it.")
+    assert not offered("My pet bed was stolen", "So refund it")
+    assert not offered("Refund the bed", reason="bed lost")
+    assert offered("I lost the receipt for my pet bed, can I return it?")
+    assert offered("I lost my tablet. Return the pet bed.")
+    assert offered("I have not lost the pet bed, I want to return it")
+    assert offered("I lost my pet bed", "I found it! I want to return it")
+
+
+def test_the_question_is_shown_once() -> None:
+    conn = fresh_store()
+    asked = talk(conn, OWNER, [("Return the bed", [a_return(), "ok"])])
+    copied = talk(conn, OWNER, [("Return the bed", [a_return(), f"I need your yes.\n\n{asked}"])])
+    assert copied.count("Pet Bed (") == copied.count("Please confirm:") == copied.count(HOW_TO_CONFIRM) == 1
+    assert copied.startswith("I need your yes.")
+    for own in ("\n- Return the bed.", "\n\nReturn the bed.", " return the bed."):
+        reply = talk(conn, OWNER, [("Return the bed", [a_return(), f"I need it.\n\nPlease confirm:{own}\n\nNothing has been changed yet."])])
+        assert reply == asked.replace("ok\n", "I need it.\n", 1)
+
+
+def test_an_order_shows_what_is_in_the_others() -> None:
+    order = tool("olivia_lopez_3865", "get_order", order_id="#W2692684")
+    assert order["other_orders"]["#W9373487"] == "pending: Portable Charger" and "#W2692684" not in order["other_orders"]
 
 
 def test_an_order_says_what_is_allowed() -> None:
