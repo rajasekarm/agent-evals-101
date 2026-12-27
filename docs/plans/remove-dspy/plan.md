@@ -85,3 +85,4 @@ None
 - 2026-12-27 M1 branch plan/remove-dspy/m1 → main, PR https://github.com/rajasekarm/agent-evals-101/pull/15
 - 2026-12-27 M1/T3 Done — `grep -niE "dspy|AGENT_FRAMEWORK" README.md` → no output; `git diff --numstat IMPROVEMENT.md` → 4 added, 0 deleted (committed)
 - 2026-12-27 M1/T2 Done — new environment from `requirements.txt`: `import dspy` → ModuleNotFoundError, four test files → 128 passed, 0 skipped; no DSPy left in `requirements.txt` or `.env.example` (committed)
+- 2026-12-27 M1 Demo passed — only `IMPROVEMENT.md` mentions DSPy outside this plan; with `AGENT_FRAMEWORK=dspy` set, the four test files → 128 passed, 0 skipped; awaiting acceptance
