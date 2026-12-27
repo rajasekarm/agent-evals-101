@@ -182,6 +182,8 @@ ask to cancel before changing their mind. Neither version changed an order wrong
 LangChain stays the default: the score is the same and it needs less code. DSPy's
 main strength, improving the prompts automatically, has not been tried here.
 
+DSPy was removed on 2026-12-27. LangChain is the only version now.
+
 ### 16. Handovers decided in code, not yet tested with the real model
 
 Step 15 showed that the instruction from step 14 only partly worked. LangChain still
@@ -317,6 +319,8 @@ The same agent, rules, tools and 73 cases, three runs each. Only the loop that c
   low in the same way. The scripts are fixed.
 
 LangChain stays the default.
+
+DSPy was removed on 2026-12-27. LangChain is the only version now.
 
 ### 21. A verifier did not raise the score, and the first tau2-bench exam
 

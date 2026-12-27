@@ -38,7 +38,7 @@ evals run with pytest.
 | Language | Python |
 | Agent | A LangChain agent (`create_agent`) |
 | Orchestration | A LangGraph workflow: code makes a change the customer just agreed to, a planner step, then the agent |
-| Model | OpenAI's `gpt-5.6-luna` by default. Set `AGENT_MODEL` to `claude-haiku-5-5`, `claude-sonnet-5-6` or another OpenAI model to change it (Claude: LangChain only) |
+| Model | OpenAI's `gpt-5.6-luna` by default. Set `AGENT_MODEL` to `claude-haiku-5-5`, `claude-sonnet-5-6` or another OpenAI model to change it |
 | Store data and policy | tau-bench retail: 500 users, 50 products, 1,000 orders |
 | Customer messages | Bitext customer support (Hugging Face) |
 | Database | SQLite, for the store and the knowledge-base vectors (sqlite-vec) |
@@ -164,7 +164,7 @@ docker compose up -d       # then open http://localhost:5001
 docker compose down        # stops it and keeps the traces; adding -v deletes them
 ```
 
-Every agent run, with LangChain or DSPy, then appears in the `support-agent`
+Every agent run then appears in the `support-agent`
 experiment under Traces: the plan, each model call, each tool call and the answer.
 Simulated conversations also carry their check results as assessments. The
 improvement loop's practice conversations are recorded too, but not its hidden
@@ -296,28 +296,6 @@ python scripts/ask.py --customer <user_id> "Where's my order <order_id>?"
 python scripts/ask.py --steps --customer <user_id> "..."   # also show tool calls
 ```
 
-### The DSPy version
-
-There are two versions of the agent's loop: LangChain's `create_agent` (the default)
-and DSPy's `ReAct`. Set `AGENT_FRAMEWORK=dspy` in front of any command to use the second:
-
-```bash
-AGENT_FRAMEWORK=dspy python scripts/ask.py --steps --customer <user_id> "..."
-AGENT_FRAMEWORK=dspy python evals/simulate.py --count 24
-```
-
-The planner, instructions, tools, model and the check for the customer's yes are the
-same code in both, so a difference in score comes from the loop. The loops do differ
-in these ways:
-
-- DSPy writes the prompt around our instructions, with its own fields and a turn counter.
-- It asks the model for a short thought before each step. Customers never see it.
-- It sends the reply by calling a tool named `submit`, and makes one tool call at a time.
-- The plan is an input next to the customer's message, not part of the instructions.
-
-`evals/test_confirm.py` checks both versions, for free. On the same 120 conversations they
-scored about the same: see step 15 in `IMPROVEMENT.md`.
-
 ### The verifier
 
 `store.py` refuses what the rules forbid. The verifier (`verifier.py`) looks at a change the
@@ -362,7 +340,6 @@ src/customer_support_agent/confirm.py the customer's yes, checked in code before
 src/customer_support_agent/verifier.py  is this change what the customer asked for? Checked in code before they are asked
 src/customer_support_agent/claude_check.py  the same question to Claude, for what code cannot tell (VERIFIER=claude)
 src/customer_support_agent/agent.py   the LangChain agent and the LangGraph workflow that runs it
-src/customer_support_agent/dspy_agent.py  the same agent with DSPy's ReAct loop
 src/customer_support_agent/version.py   names the version of the agent, with its settings, for MLflow
 src/customer_support_agent/tracing.py   records runs in MLflow or Langfuse, whichever TRACING names
 src/customer_support_agent/knowledge.py  the knowledge base: documents, embeddings, search
