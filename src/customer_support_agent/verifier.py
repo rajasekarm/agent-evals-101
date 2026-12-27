@@ -5,7 +5,7 @@ not ask for, such as exchanging the wrong one of their two laptops. `objection` 
 change with the customer's own words and returns the reason to give back to the agent, or None.
 
 The checks here are code, not a model: free, and the same answer every time. They do not judge what
-needs real understanding, such as which of two addresses is the new home. With VERIFIER=claude, Claude
+needs real understanding: they ask which of two addresses is the new home, but cannot tell. With VERIFIER=claude, Claude
 looks at what they let through (claude_check.py). That costs money, so it is off unless asked for.
 
 Being wrong here is cheap, on purpose. An objection only makes the agent ask the customer. Once they
@@ -33,6 +33,7 @@ _REASON = {
         r"\bchanged my mind\b|\b(\w+n't|cannot|not)( be able to)? use\b|\bunneeded\b|\bunwanted\b"),
     "ordered by mistake": re.compile(r"\bmistake|\baccident|\bby error\b|\bin error\b|\bwrong (item|order|one|thing)|\bmeant to order\b"),
 }
+_MOVED = re.compile(r"\b(moved|moving|(new|old) (home|house|place|apartment|address))\b")
 _ALL = re.compile(r"\b(both|all(?! other)|every|everything|each)\b")
 _DEAREST = re.compile(r"\b(more|most) expensive\b|\b(pricier|priciest|dearer|dearest)\b")
 _CHEAPEST = re.compile(r"\b(less|least) expensive\b|\bcheap(er|est)\b")
@@ -57,7 +58,7 @@ def objection(
     if mode() == "off":
         return None
     found = by_rules(conn, customer_id, messages, tool, args)
-    return by_claude(messages, summary) if not found and mode() == "claude" else found
+    return by_claude(messages, summary) if summary and not found and mode() == "claude" else found
 
 
 def by_claude(messages: list[BaseMessage], summary: str) -> store.Result | None:
@@ -81,6 +82,9 @@ def by_rules(
     said = [m.text.lower().replace("’", "'") for m in messages if isinstance(m, HumanMessage)]
     if tool == "cancel_order":
         return _cancel_reason(said, args["reason"])
+    if tool == "change_address":
+        found = _which_address(conn, customer_id, said, args)
+        return None if found is None or _answered(messages, found) else found
     if tool not in ("create_return", "exchange_items"):
         return None
     order = store.get_order(conn, customer_id, args["order_id"])
@@ -91,6 +95,26 @@ def by_rules(
         found.append(_meant_an_exchange(conn, customer_id, said, order, item))
     found.append(_other_payment(conn, customer_id, said, order, tool, args))
     return next((o for o in found if o and not _answered(messages, o)), None)
+
+
+def _which_address(conn: sqlite3.Connection, customer_id: str, said: list[str], args: dict[str, Any]) -> store.Result | None:
+    """The customer moved, and the agent looked up the address instead of being told it. Is it the new one?"""
+    text, account = "\n".join(said), store.list_orders(conn, customer_id)
+    if not _MOVED.search(text) or args["address1"].lower() in text:
+        return None
+    used: dict[str, list[str]] = {store.one_line(account["default_address"]): ["the default address"]}
+    for o in account["orders"]:
+        used.setdefault(o["ships_to"], []).append(f"{o['order_id']} ({', '.join(o['items'])})")
+    new = store.one_line({"address2": "", **args})
+    if new not in used or len(used) < 2:
+        return None
+    if any(o["order_id"].lower() in text for o in account["orders"] if o["ships_to"] == new and o["order_id"] != args["order_id"]):
+        return None  # "the address on order #W..."
+    listed = "; ".join(f"{address}, used for {', '.join(where)}" for address, where in used.items())
+    return _object("which_address", args["order_id"], (
+        f"The customer moved, and their account has {len(used)} addresses: "
+        f"{listed}. The default address may be the old one. "
+        "Name the ones that fit what they said, with the order each is used for, and ask which is the new one."))
 
 
 def _object(check: str, about: str, detail: str) -> store.Result:

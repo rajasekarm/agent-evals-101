@@ -73,6 +73,10 @@ _NOT_DONE = re.compile(  # a condition, a rule, a denial, a question, or somethi
     r"\?|\b(not|no|nothing|none|never|neither|cannot|\w+n't|once|until|unless|if|when|after|before|only|will|would|can|could|"
     r"must|need\w*|await\w*|pending|human|person|agent)\b", re.I)
 
+# "Please confirm:" and the change after it: on the same line, in a list, or as a sentence.
+_OWN_QUESTION = re.compile(
+    r"^Please confirm:([ \t]*\S.*\n*|\s*([-*•] .*\n*)+|\s*(Exchange|Return|Cancel|Ship) .*\n*)(Nothing has been changed yet.*\n*)?", re.M)
+
 AGREED = "customer_agreed_to"  # added to the result of a change: the summary the customer said yes to
 
 
@@ -82,6 +86,28 @@ def asks_for_a_person(text: str) -> bool:
 
 def asked_for_a_person(messages: list[BaseMessage]) -> bool:
     return any(isinstance(m, HumanMessage) and asks_for_a_person(m.text) for m in messages)
+
+
+# The customer no longer has it. ponytail: a list of English phrases, like the others here.
+_LOST = re.compile(r"\b(lost|misplaced|stolen|stole|threw (it |them )?(away|out)|thrown (away|out))\b", re.I)
+_NOT_LOST = re.compile(  # "I lost the receipt", "I haven't lost it", "it was not stolen"
+    r"\b(lost|misplaced|threw (away|out))( \w+){0,2} (receipt|box|packag\w+|number|e?mail|invoice|label|interest|patience|trust|time|"
+    r"money|job|track)\b|\b(not|never|\w+n't)( \w+)? (lost|misplaced|stolen)\b", re.I)
+_STILL_HAVE = re.compile(r"\b(found (it|them|the|my)|still have|have (it|them) (back|here|with me)|other one)\b", re.I)
+
+
+def lost(messages: list[BaseMessage], item: str, reason: str = "") -> bool:
+    """Did the customer say they no longer have this item? `reason` is what the model wrote down as the reason."""
+    word = re.compile(rf"\b{re.escape(item.split()[-1].rstrip('s'))}(e?s)?\b", re.I)
+    gone = bool(_LOST.search(_NOT_LOST.sub("", reason)))
+    for text in (m.text.replace("’", "'") for m in messages if isinstance(m, HumanMessage)):
+        for sentence in re.split(r"(?<=[.!?;])\s+|\n+", _NOT_LOST.sub("", text)):
+            if _LOST.search(sentence) and (word.search(sentence) or (
+                    re.search(r"\b(it|them)\b", sentence, re.I) and word.search(text))):
+                gone = True
+        if _STILL_HAVE.search(text):
+            gone = False
+    return gone
 
 
 def said_yes(text: str, exchange: bool = False) -> bool:
@@ -184,5 +210,9 @@ def ask(messages: list[BaseMessage], new_from: int) -> list[BaseMessage]:
     if not summaries:
         return messages
     reply = messages[-1]
+    # The model sometimes writes its own copy of the question, and then the customer would see it twice.
+    own = "\n".join(m.group() for m in _OWN_QUESTION.finditer(reply.text))
+    text = _OWN_QUESTION.sub("", reply.text)
+    summaries |= dict.fromkeys(s for s in _questions(messages) if s in own)  # another change, still open
     question = "\n".join(["Please confirm:", *(f"- {s}" for s in summaries), "", HOW_TO_CONFIRM])
-    return [*messages[:-1], reply.model_copy(update={"content": f"{reply.text}\n\n{question}".strip()})]
+    return [*messages[:-1], reply.model_copy(update={"content": f"{text.strip()}\n\n{question}".strip()})]

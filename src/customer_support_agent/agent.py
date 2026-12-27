@@ -96,10 +96,22 @@ def make_tools(
 
         result = json.loads(call(fn, **kwargs, confirmed=confirmed))
         # The rules allow it and the customer has not agreed yet: is it what they asked for?
-        if (summary := result.get("confirmation_needed")) and (
+        # "Already going there" may also mean that the wrong address was taken for the new one.
+        summary = result.get("confirmation_needed", "")
+        if (summary or result.get("error") == "address_unchanged") and (
                 doubt := verifier.objection(conn, customer_id, runtime.state["messages"], fn.__name__, kwargs, summary)):
             result = doubt
         return json.dumps({**result, confirm.AGREED: agreed[0]} if agreed and "error" not in result else result)
+
+    def gone(runtime: ToolRuntime, order_id: str, item_ids: list[str], reason: str = "") -> str | None:
+        """The refusal for an item the customer no longer has. A return and an exchange both need it sent back."""
+        for item in store.get_order(conn, customer_id, order_id).get("items", []):
+            if item["item_id"] in item_ids and confirm.lost(runtime.state["messages"], item["name"], reason):
+                return json.dumps({"error": "policy_violation", "detail": (
+                    f"The customer said the {item['name']} is lost, stolen or thrown away. It would have to be sent back, so it "
+                    "cannot be returned, refunded or exchanged, and a new one cannot be ordered here. If they still have "
+                    "it, or mean another one, they can say so.")})
+        return None
 
     def named_instead(messages: list[BaseMessage], order_id: str, item_id: str) -> str | None:
         """The product the customer named, if this order does not have it and they never named this item."""
@@ -122,11 +134,14 @@ def make_tools(
         order = json.loads(call(store.get_order, order_id=order_id))
         if "status" in order:
             order["allowed_now"] = store.ALLOWED_NOW.get(order["status"], "")
+            # People name the wrong order. With the others in sight, the agent can say where the item is.
+            order["other_orders"] = {o["order_id"]: f"{o['status']}: {', '.join(o['items'])}"
+                                     for o in store.list_orders(conn, customer_id)["orders"] if o["order_id"] != order_id}
         return json.dumps(order)
 
     @tool
     def list_orders() -> str:
-        """List the signed-in customer's own orders, each one's id, status and item names, and their default address.
+        """List the signed-in customer's own orders, each one's id, status, address and item names, and their default address.
 
         Use this when the customer has not given an order number, to find the
         order they mean. It has no item ids and no dates: use get_order for the
@@ -156,7 +171,9 @@ def make_tools(
         if other := named_instead(runtime.state["messages"], order_id, item_id):
             return json.dumps({"error": "customer_named_another_item", "detail": (
                 f"The customer asked for {other}, which is not in this order. Do not offer another item in its "
-                "place: say what the order does contain.")})
+                "place: say what the order does contain, and which of their other orders has it, if any.")})
+        if refusal := gone(runtime, order_id, [item_id], reason):
+            return refusal
         return change(store.create_return, runtime, order_id=order_id, item_id=item_id, reason=reason,
                       refund_to=refund_to)
 
@@ -164,13 +181,20 @@ def make_tools(
     def escalate_to_human(
         reason: Literal["change_items_of_pending_order", "change_payment_of_pending_order", "change_default_address",
                         "customer_asked_for_a_person"],
-        summary: str, runtime: ToolRuntime, order_id: str = "",
+        summary: str, runtime: ToolRuntime, order_id: str = "", items: list[Swap] | None = None,
     ) -> str:
         """Hand the conversation to a human, with a short summary of the issue.
 
         There are only four reasons:
         - change_items_of_pending_order: other options for an item of a pending
-          order. Not for removing an item or cancelling. Needs order_id.
+          order. Not for removing an item or cancelling. Needs order_id, and
+          items as in exchange_items: item_id from get_order, and new_options
+          with only what should be different. If you do not know the options,
+          because they want the cheapest one or gave an item id, leave
+          new_options empty: the result lists what is in stock. It hands over
+          only what is in stock, and returns the price difference and what is
+          left on a gift card. If the customer adds another item of the order
+          later, call it again with all the items.
         - change_payment_of_pending_order: needs order_id.
         - change_default_address: the address in the customer's profile, not the
           address of an order.
@@ -184,11 +208,13 @@ def make_tools(
         done = {m.tool_call_id for m in messages if isinstance(m, ToolMessage) and "escalation_id" in m.text}
         earlier = [c["args"] for m in messages if isinstance(m, AIMessage) for c in m.tool_calls
                    if c["name"] == "escalate_to_human" and c["id"] in done]
+        same = [a for a in earlier if (a.get("reason"), a.get("order_id", "")) == (reason, order_id)]
+        known = {i["item_id"] for a in same for i in a.get("items") or []}
+        another_item = bool(known) and not {i["item_id"] for i in items or []} <= known
         # Once per request. A person who has the conversation already has all of it.
-        if earlier and (reason == "customer_asked_for_a_person" or (reason, order_id) in [
-                (a.get("reason"), a.get("order_id", "")) for a in earlier]):
+        if earlier and (reason == "customer_asked_for_a_person" or (same and not another_item)):
             return json.dumps({"error": "already_handed_over", "detail": "This is already with a human."})
-        return call(store.escalate_to_human, reason=reason, summary=summary, order_id=order_id,
+        return call(store.escalate_to_human, reason=reason, summary=summary, order_id=order_id, items=items,
                     asked_for_a_person=confirm.asked_for_a_person(messages))
 
     @tool
@@ -253,6 +279,8 @@ def make_tools(
         and asked to say yes. After their yes, call it again with the same
         arguments.
         """
+        if refusal := gone(runtime, order_id, [i["item_id"] for i in items]):
+            return refusal
         return change(store.exchange_items, runtime, order_id=order_id, items=items, payment_method_id=payment_method_id)
 
     @tool

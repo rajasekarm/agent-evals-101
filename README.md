@@ -144,6 +144,16 @@ The remaining 2 cases have a right answer that the store's rules refuse. Cases t
 change the agent has no tool for are counted apart: there it must hand over. The score is not
 comparable with tau2-bench's own; `evals/tau.py` says why.
 
+`new_cases.py` makes 60 more in the same format, for customers tau2-bench never uses: 20 situations,
+three customers each. 40 are for practice and 20 are set aside as a check. The check has the same
+situations with other customers, so it is easier than tau2-bench's exam.
+
+```bash
+python evals/new_cases.py --self-test          # free: every right answer is possible, and scored as right
+python evals/tau.py --budget 1 --new           # the 40 new practice cases
+python evals/tau.py --budget 1 --new --exam    # the 20 set aside: prints counts only
+```
+
 ### Seeing runs in MLflow
 
 Optional and free: [MLflow](https://mlflow.org/docs/latest/genai/tracing/) runs on
@@ -198,7 +208,8 @@ never changes, only the two files in `prompts/`. One round:
 1. **Test:** the agent handles 180 practice conversations and code scores them.
 2. **Edit:** Claude reads the biggest group of failures and both prompts, and
    proposes one small edit.
-3. **Retest:** first that group only, then everything if the group got better.
+3. **Retest:** first the conversations Claude says the edit should fix, then everything if
+   those got better.
 4. **Keep or drop:** keep the edit if there are at least 3 fewer failures and no
    other group has more than 2 extra. Small differences can be luck, so a group
    that looks worse is tested again with both versions before deciding.
@@ -213,6 +224,16 @@ Put `OPENAI_API_KEY` and `ANTHROPIC_API_KEY` in `.env`, then:
 python evals/improve.py --self-test     # checks the loop itself, free
 python evals/improve.py --budget 3      # spends at most $3, OpenAI and Claude together
 git diff prompts/                       # see what it changed
+```
+
+The agent now gets nearly all of those right, so there is little left to learn from them. `--tau` uses the
+harder tau2-bench cases: the 73 practice cases, then the 39 hidden ones as the exam, which Claude never sees.
+Each case is run twice, because one run differs from the next by several cases, and an edit is kept only with
+at least 8 fewer failures out of 146. To save paying for the first test, start from two saved runs of `tau.py`.
+They must be of the agent as it is now:
+
+```bash
+python evals/improve.py --tau --budget 5 --start RUN1.jsonl RUN2.jsonl
 ```
 
 Every edit it tried, and why it was kept or dropped, is in
@@ -309,9 +330,10 @@ If it finds a problem, the agent gets the reason and asks the customer.
 | `which_item` | The customer has two laptops and did not say which, or asked for the more expensive one and gets the other |
 | `exchange_instead` | A return, when they wanted another version of the same product |
 | `payment_method` | They asked for the Visa, and the change uses the Mastercard |
+| `which_address` | They moved, and the agent took the old address for the new one |
 
-It is code, so it costs nothing. It does not judge what needs understanding, such as which of two
-addresses is the new home. For that there is a second step, off by default because it costs money:
+It is code, so it costs nothing. It does not judge what needs understanding: it asks which of two
+addresses is the new home, but cannot tell. For that there is a second step, off by default because it costs money:
 Claude Haiku 5.5 reads the conversation and says whether the change is what the customer asked for
 (`claude_check.py`). It is asked only when the rules found nothing. If it cannot be reached, the
 customer is asked to confirm as usual.
