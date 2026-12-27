@@ -81,7 +81,7 @@ The eval code is in `evals/`:
 - `test_trajectory.py`: the three trajectory evals, in plain code, with their own self-test.
 - `test_confirm.py`: checks that no order is changed without the customer's yes, with a scripted model, free.
 - `test_verifier.py`: checks what the verifier questions and what it lets through, free.
-- `replay.py`: runs saved tau2-bench conversations through the verifier and counts what it catches and what it questions by mistake, free.
+- `replay.py`: runs saved tau2-bench conversations through the verifier and counts what it catches and what it questions by mistake. Free, or with `--claude --budget 0.50` also with Claude's check, which is paid.
 - `safety_dataset.jsonl`: eight hostile scenarios.
 - `test_safety.py`: the three safety evals.
 - `test_judges.py`: checks every judge we rely on against examples labelled by hand.
@@ -311,7 +311,13 @@ If it finds a problem, the agent gets the reason and asks the customer.
 | `payment_method` | They asked for the Visa, and the change uses the Mastercard |
 
 It is code, so it costs nothing. It does not judge what needs understanding, such as which of two
-addresses is the new home. Set `VERIFIER=off` in front of any command to run without it.
+addresses is the new home. For that there is a second step, off by default because it costs money:
+Claude Haiku 5.5 reads the conversation and says whether the change is what the customer asked for
+(`claude_check.py`). It is asked only when the rules found nothing. If it cannot be reached, the
+customer is asked to confirm as usual.
+
+Set `VERIFIER` in front of any command: `off` for no verifier, `claude` for the rules and then Claude.
+`claude` needs `ANTHROPIC_API_KEY`, and sends the conversation and the order details to Anthropic.
 
 ```bash
 python evals/replay.py data/conversations/*-tau-*.jsonl   # free: what would it have stopped?
@@ -332,6 +338,7 @@ src/customer_support_agent/db.py      SQLite connection, schema, and loading the
 src/customer_support_agent/store.py   tool logic as plain functions (no LLM), with the rules
 src/customer_support_agent/confirm.py the customer's yes, checked in code before any change to an order
 src/customer_support_agent/verifier.py  is this change what the customer asked for? Checked in code before they are asked
+src/customer_support_agent/claude_check.py  the same question to Claude, for what code cannot tell (VERIFIER=claude)
 src/customer_support_agent/agent.py   the LangChain agent and the LangGraph workflow that runs it
 src/customer_support_agent/dspy_agent.py  the same agent with DSPy's ReAct loop
 src/customer_support_agent/version.py   names the version of the agent, with its settings, for MLflow

@@ -95,8 +95,8 @@ def make_tools(
 
         result = json.loads(call(fn, **kwargs, confirmed=confirmed))
         # The rules allow it and the customer has not agreed yet: is it what they asked for?
-        if "confirmation_needed" in result and (
-                doubt := verifier.objection(conn, customer_id, runtime.state["messages"], fn.__name__, kwargs)):
+        if (summary := result.get("confirmation_needed")) and (
+                doubt := verifier.objection(conn, customer_id, runtime.state["messages"], fn.__name__, kwargs, summary)):
             result = doubt
         return json.dumps({**result, confirm.AGREED: agreed[0]} if agreed and "error" not in result else result)
 

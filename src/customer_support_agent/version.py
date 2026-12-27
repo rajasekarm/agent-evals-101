@@ -21,6 +21,8 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.tools import BaseTool
 from langchain_core.utils.function_calling import convert_to_openai_tool
 
+from . import claude_check, verifier
+
 ROOT = Path(__file__).resolve().parents[2]
 PARTS = ["src", "requirements.txt", "data/tau_retail/db.json", "data/tau_retail/policy.md"]
 MODEL_SETTINGS = ["reasoning_effort", "temperature", "top_p", "max_tokens", "seed"]
@@ -78,5 +80,6 @@ def describe(
         "tools": ", ".join(t.name for t in tools),
         "tools_hash": _hash(*(str(convert_to_openai_tool(t)) for t in tools)),  # their descriptions steer the model too
         "step_limit": str(step_limit),
+        "verifier": verifier.mode() + (f" ({claude_check.MODEL})" if verifier.mode() == "claude" else ""),
     }
     return name, params

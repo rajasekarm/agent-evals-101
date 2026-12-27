@@ -4,8 +4,9 @@ store.py refuses what the rules forbid. This catches what the rules allow but th
 not ask for, such as exchanging the wrong one of their two laptops. `objection` compares the
 change with the customer's own words and returns the reason to give back to the agent, or None.
 
-It is code, not a model: free, and the same answer every time. It does not judge anything that
-needs real understanding, such as which of two addresses is the new home.
+The checks here are code, not a model: free, and the same answer every time. They do not judge what
+needs real understanding, such as which of two addresses is the new home. With VERIFIER=claude, Claude
+looks at what they let through (claude_check.py). That costs money, so it is off unless asked for.
 
 Being wrong here is cheap, on purpose. An objection only makes the agent ask the customer. Once they
 have answered it is not raised again, so it cannot block for good. The one exception is the reason
@@ -20,7 +21,7 @@ from typing import Any
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 
-from . import store
+from . import claude_check, store
 
 ERROR = "check_with_customer"
 
@@ -38,12 +39,45 @@ _CHEAPEST = re.compile(r"\b(less|least) expensive\b|\bcheap(er|est)\b")
 _SWAP = re.compile(r"\b(exchang\w*|swap\w*|replac\w*)\b")
 
 
+def mode() -> str:
+    """off (to measure the agent without it), code (the default), or claude (code first, then Claude)."""
+    value = os.environ.get("VERIFIER") or "on"
+    if value not in ("on", "off", "claude"):  # a typo must not quietly measure something else
+        raise ValueError(f"VERIFIER is {value!r}, but it can only be on, off or claude")
+    return "code" if value == "on" else value
+
+
 def objection(
+    conn: sqlite3.Connection, customer_id: str, messages: list[BaseMessage], tool: str, args: dict[str, Any], summary: str,
+) -> store.Result | None:
+    """Why this change should not be put to the customer yet, or None if nothing speaks against it.
+
+    `summary` is the change in words, as the customer would be shown it.
+    """
+    if mode() == "off":
+        return None
+    found = by_rules(conn, customer_id, messages, tool, args)
+    return by_claude(messages, summary) if not found and mode() == "claude" else found
+
+
+def by_claude(messages: list[BaseMessage], summary: str) -> store.Result | None:
+    """Ask Claude, unless it has already judged this same change since the customer last spoke."""
+    if _answered(messages, {"check": "claude", "about": summary}):
+        return None
+    last = max((i for i, m in enumerate(messages) if isinstance(m, HumanMessage)), default=0)
+    for m in messages[last:]:
+        if isinstance(m, ToolMessage) and (result := _json(m)):
+            if result.get("confirmation_needed") == summary:
+                return None
+            if (result.get("check"), result.get("about")) == ("claude", summary):
+                return result
+    problem = claude_check.problem(messages, summary)
+    return _object("claude", summary, problem) if problem else None
+
+
+def by_rules(
     conn: sqlite3.Connection, customer_id: str, messages: list[BaseMessage], tool: str, args: dict[str, Any],
 ) -> store.Result | None:
-    """Why this change should not be put to the customer yet, or None if nothing speaks against it."""
-    if os.environ.get("VERIFIER") == "off":  # to measure the agent without it
-        return None
     said = [m.text.lower().replace("’", "'") for m in messages if isinstance(m, HumanMessage)]
     if tool == "cancel_order":
         return _cancel_reason(said, args["reason"])
@@ -61,6 +95,14 @@ def objection(
 
 def _object(check: str, about: str, detail: str) -> store.Result:
     return {"error": ERROR, "check": check, "about": about, "detail": f"Nothing was changed. {detail}"}
+
+
+def _json(message: ToolMessage) -> store.Result:
+    try:
+        result = json.loads(message.text)
+    except json.JSONDecodeError:
+        return {}
+    return result if isinstance(result, dict) else {}
 
 
 def _answered(messages: list[BaseMessage], new: store.Result) -> bool:

@@ -36,7 +36,7 @@ import anthropic
 from pydantic import BaseModel, ValidationError
 
 import simulate
-from customer_support_agent import agent
+from customer_support_agent import agent, claude_check
 from harness import fresh_store
 from simulate import CUSTOMER_MODEL, ROOT, SITUATIONS, WORKERS, Case, Result, make_cases, make_tools
 
@@ -46,6 +46,7 @@ PRICES = {  # dollars per 1M tokens: input, cached input, output
     "gpt-5.6-luna": (0.20, 0.02, 1.20),
     "gpt-5.6-terra": (2.00, 0.20, 12.00),
     IMPROVER: (4.00, 0.20, 20.00),
+    claude_check.MODEL: (0.10, 0.01, 0.50),  # for prompts up to 100,000 tokens
 }
 PRACTICE_SEED, EXAM_SEED = 3, 6  # 4 was the exam of the first run
 CONVERSATION = 0.0025  # typical cost, measured over 180 conversations

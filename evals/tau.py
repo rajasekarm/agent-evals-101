@@ -21,6 +21,7 @@ customer who is also in its training cases. Do not read the exam's cases, or tun
 
 import argparse
 import json
+import os
 import re
 import sqlite3
 from collections import Counter
@@ -30,7 +31,7 @@ from datetime import datetime
 from typing import Any
 
 import simulate  # first: it puts src/ on the path and loads .env
-from customer_support_agent import store
+from customer_support_agent import store, verifier
 from customer_support_agent.agent import framework
 from customer_support_agent.confirm import asks_for_a_person
 from harness import fresh_store
@@ -242,6 +243,8 @@ def main() -> None:
         parser.error("say how much it may spend, e.g. --budget 2 (or use --self-test, which is free)")
     for model in {AGENT, CUSTOMER_MODEL} - PRICES.keys():
         parser.error(f"no price known for {model}, so the budget cannot be enforced: add it to PRICES in improve.py")
+    if verifier.mode() == "claude" and not os.environ.get("ANTHROPIC_API_KEY"):
+        parser.error("VERIFIER=claude needs ANTHROPIC_API_KEY: without it every check would be skipped")
     conn = fresh_store()
     cases = [make_case(i, conn) for i in SPLIT["exam" if args.exam else "practice"]]
     budget = Budget(args.budget)

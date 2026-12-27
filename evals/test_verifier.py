@@ -4,12 +4,14 @@ No model is called: these are free. The conversations are shortened from saved t
 """
 
 import json
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from langchain_core.callbacks import get_usage_metadata_callback
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 
-from customer_support_agent import verifier
+from customer_support_agent import claude_check, verifier
 from customer_support_agent.confirm import HOW_TO_CONFIRM
 from harness import fresh_store, load_scenarios
 from test_confirm import CANCEL, PENDING, PENDING_OWNER, status, talk
@@ -38,7 +40,7 @@ def cancel(reason: str) -> tuple[str, dict[str, Any]]:
 
 def check(customer: str, call: tuple[str, dict[str, Any]], *said: str | BaseMessage) -> str | None:
     messages = [HumanMessage(s) if isinstance(s, str) else s for s in said]
-    found = verifier.objection(STORE, customer, messages, *call)
+    found = verifier.objection(STORE, customer, messages, *call, "the change")
     return found["check"] if found else None
 
 
@@ -75,7 +77,7 @@ def test_objections(expected: str | None, customer: str, call: tuple[str, dict[s
 
 def test_it_asks_once_except_for_the_cancellation_reason() -> None:
     def asked(customer: str, call: tuple[str, dict[str, Any]], first: str) -> list[BaseMessage]:
-        found = verifier.objection(STORE, customer, [HumanMessage(first)], *call)
+        found = verifier.objection(STORE, customer, [HumanMessage(first)], *call, "the change")
         return [HumanMessage(first), AIMessage("", tool_calls=[{"name": call[0], "args": call[1], "id": "1"}]),
                 ToolMessage(json.dumps(found), tool_call_id="1")]
 
@@ -109,3 +111,71 @@ def test_the_eval_scenarios_are_not_stopped() -> None:
         if "cancel_order" in s["expect"].get("tools", []):
             reasons = ("no longer needed", "ordered by mistake")
             assert None in [check(s["customer"], cancel(r), s["message"]) for r in reasons], s["id"]
+
+
+class FakeClaude:
+    """Stands in for the Anthropic client: gives these answers in turn, and keeps what it was sent."""
+
+    def __init__(self, *answers: claude_check.Verdict | Exception | None):
+        self.answers, self.sent, self.messages = list(answers), list[dict[str, Any]](), self
+
+    def parse(self, **request: Any) -> Any:
+        self.sent.append(request)
+        answer = self.answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return SimpleNamespace(parsed_output=answer, stop_reason="end_turn" if answer else "refusal",
+                               usage=SimpleNamespace(input_tokens=100, output_tokens=10))
+
+
+FINE = claude_check.Verdict(matches=True, problem="")
+WRONG = claude_check.Verdict(matches=False, problem="They want the order kept.")
+
+
+@pytest.fixture
+def claude(monkeypatch: pytest.MonkeyPatch) -> Any:
+    def use(*answers: claude_check.Verdict | Exception | None) -> FakeClaude:
+        fake = FakeClaude(*answers)
+        monkeypatch.setattr(claude_check, "_client", lambda: fake)
+        return fake
+
+    monkeypatch.setenv("VERIFIER", "claude")
+    monkeypatch.delenv("TRACING", raising=False)
+    return use
+
+
+@pytest.mark.parametrize("framework", ["langchain", "dspy"])
+def test_claude_in_a_conversation(framework: str, claude: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AGENT_FRAMEWORK", framework)
+    conn, fake = fresh_store(), claude(WRONG)
+    first = [("I don't need it any more", [CANCEL, CANCEL, "Do you want to keep it?"])]
+    with get_usage_metadata_callback() as usage:
+        assert HOW_TO_CONFIRM not in talk(conn, PENDING_OWNER, first)
+    assert len(fake.sent) == 1, "the same change is not paid for twice in one turn"
+    assert "CUSTOMER: I don't need it any more" in fake.sent[0]["messages"][0]["content"]
+    assert usage.usage_metadata[claude_check.MODEL]["input_tokens"] == 100, "Claude counts towards the budget"
+
+    fake = claude(WRONG)
+    second = [*first, ("No, cancel it", [CANCEL, "ok"])]
+    assert HOW_TO_CONFIRM in talk(conn, PENDING_OWNER, second) and len(fake.sent) == 1, "it asks once"
+    claude(WRONG)
+    talk(conn, PENDING_OWNER, [*second, ("Yes", ["Cancelled."])])
+    assert status(conn, PENDING) == "cancelled"
+
+
+def test_claude_is_only_asked_when_the_rules_find_nothing(claude: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = claude(FINE)
+    assert check("x", cancel("no longer needed"), "Cancel it.") == "cancel_reason" and not fake.sent
+    assert check("x", cancel("no longer needed"), "I don't need it.") is None and len(fake.sent) == 1
+    monkeypatch.delenv("VERIFIER")
+    assert check("x", cancel("no longer needed"), "I don't need it.") is None and len(fake.sent) == 1, "off by default"
+    monkeypatch.setenv("VERIFIER", "cluade")
+    with pytest.raises(ValueError):
+        check("x", cancel("no longer needed"), "I don't need it.")
+
+
+@pytest.mark.parametrize("failure", [TimeoutError("slow"), None])
+def test_the_change_goes_on_when_claude_fails(failure: Any, claude: Any, caplog: pytest.LogCaptureFixture) -> None:
+    claude(failure)
+    assert check("x", cancel("no longer needed"), "I don't need it.") is None
+    assert "Claude did not check a change" in caplog.text

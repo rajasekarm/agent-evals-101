@@ -134,7 +134,8 @@ Enforced in tool code, so they hold whatever the model says:
    they said (`verifier.py`): the reason for a cancellation is theirs, it is clear
    which of several like items they mean, they did not want an exchange instead of
    a return, and it uses the payment method they named. If not, the agent is told
-   why and asks them.
+   why and asks them. With `VERIFIER=claude`, Claude then looks at what these
+   checks let through (`claude_check.py`). It can only add a question.
 
 Given to the model in the system prompt:
 
