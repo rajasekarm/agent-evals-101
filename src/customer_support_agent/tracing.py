@@ -150,7 +150,7 @@ def set_version(name: str, params: dict[str, str]) -> None:
     """Link the current trace to this version of the agent. MLflow only.
 
     mlflow.set_active_model() is not used: it is one setting for the whole program, and
-    LangChain and DSPy, or old and new prompts, can run in the same one.
+    old and new prompts can run in the same one.
     """
     if backend() == "mlflow":
         import mlflow

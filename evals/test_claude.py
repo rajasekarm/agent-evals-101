@@ -27,7 +27,6 @@ def sent(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
 
     monkeypatch.setenv("ANTHROPIC_API_KEY", "not-a-key")
     monkeypatch.setenv("VERIFIER", "off")  # the scripted agent makes up the reason; test_verifier.py checks that
-    monkeypatch.delenv("AGENT_FRAMEWORK", raising=False)
     requests: list[dict[str, Any]] = []
     moves: list[Any] = [("get_order", {"order_id": PENDING}), CANCEL, "Shall I?", "It is cancelled."]
 
@@ -80,13 +79,6 @@ def test_a_cancellation_over_two_messages(name: str, sent: list[dict[str, Any]],
     assert [thoughts(r) for r in sent] == [0, 0, 1, 2, 0, 0]
 
 
-def test_claude_with_dspy_says_so(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("AGENT_MODEL", MODELS[0])
-    monkeypatch.setenv("AGENT_FRAMEWORK", "dspy")
-    with pytest.raises(ValueError, match="AGENT_FRAMEWORK=langchain"):
-        default_model()
-
-
 def test_luna_is_still_the_default_and_gets_what_it_got(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("AGENT_MODEL", raising=False)
     monkeypatch.setenv("OPENAI_API_KEY", "not-a-key")
@@ -98,7 +90,6 @@ def test_luna_is_still_the_default_and_gets_what_it_got(monkeypatch: pytest.Monk
 def test_the_version_names_the_claude_model(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-secret")
     monkeypatch.setenv("AGENT_MODEL", MODELS[0])
-    monkeypatch.delenv("AGENT_FRAMEWORK", raising=False)
     model = default_model()
     build_workflow(model, tools := make_tools(fresh_store(), PENDING_OWNER))
     name, params = version.describe("langchain", model, tools, {}, 20)
