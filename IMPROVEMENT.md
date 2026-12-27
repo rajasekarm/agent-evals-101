@@ -352,7 +352,7 @@ The exam holds more of the harder missing-tool cases, but that is not the reason
 much worse where it has every tool. The likely reason is that the fixes were made by reading practice
 failures. With only 18 such cases, luck plays a part too. This is the score to compare later exams with.
 
-## Step 22: fix the known problems before the next loop
+### 22. Known problems fixed before the next loop, not yet tested with the real model
 
 We read the practice cases that failed in every run, and one more that failed in half of them. Three were
 mostly the test's doing, so we left those. The others came down to a few causes, each fixed in code where we could:
