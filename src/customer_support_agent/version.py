@@ -60,7 +60,7 @@ def describe(
     commit, branch, code_changes = _code()
     # The improvement loop tries out prompts from a folder of its own, so the text is compared, not the file.
     changed = [name for name, text in prompts.items() if text != _committed(name)]
-    model_name = getattr(model, "model_name", None) or model._llm_type
+    model_name = getattr(model, "model_name", None) or getattr(model, "model", None) or model._llm_type
     # MLflow refuses these characters in a name, the dot of gpt-5.6 included.
     name = re.sub(r"""[/:.%"']""", "-", f"{framework}-{model_name}-{commit[:7]}")
     if code_changes or changed:

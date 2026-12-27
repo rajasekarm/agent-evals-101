@@ -47,6 +47,7 @@ PROMPT = Path(__file__).resolve().parents[2] / "prompts" / "system.md"
 PLANNER_PROMPT = Path(__file__).resolve().parents[2] / "prompts" / "planner.md"
 MAX_STEPS = 20  # rounds of DSPy's loop
 DEFAULT_MODEL = "gpt-5.6-luna"  # OpenAI's low-cost model with tool calling
+CACHE = {"type": "ephemeral"}  # Claude keeps it for five minutes after its last use
 
 
 class Swap(TypedDict):
@@ -288,14 +289,34 @@ def make_tools(
 
 
 def default_model() -> BaseChatModel:
+    """The model AGENT_MODEL names: a Claude model, or any OpenAI chat model that supports tool calls."""
+    name = os.environ.get("AGENT_MODEL") or DEFAULT_MODEL
+    if name.startswith("claude"):
+        if framework() == "dspy":
+            raise ValueError("DSPy's loop has only been set up for OpenAI models: use AGENT_FRAMEWORK=langchain with Claude")
+        from langchain_anthropic import ChatAnthropic
+
+        # Claude thinks before it answers, and newer models cannot turn that off: effort sets how much.
+        # OpenAI caches prompts by itself; Claude does it when asked. This caches the conversation, see also _system.
+        return ChatAnthropic(  # pyright: ignore[reportCallIssue]
+            model=name, effort="medium", max_tokens=8000, model_kwargs={"cache_control": CACHE})
     from langchain_openai import ChatOpenAI
 
-    # Override with AGENT_MODEL: any OpenAI chat model that supports tool calls.
     # Reasoning is off because gpt-5.6-luna rejects tools with reasoning on
     # /v1/chat/completions. To turn it on, switch to use_responses_api=True.
-    return ChatOpenAI(
-        model=os.environ.get("AGENT_MODEL") or DEFAULT_MODEL, reasoning_effort="none"
-    )
+    return ChatOpenAI(model=name, reasoning_effort="none")
+
+
+def _is_claude(model: BaseChatModel) -> bool:
+    return model._llm_type == "anthropic-chat"
+
+
+def _system(model: BaseChatModel, fixed: str, changing: str = "") -> SystemMessage:
+    """The instructions. For Claude, the part that never changes is marked, so every conversation reuses it from the cache."""
+    if not _is_claude(model):
+        return SystemMessage(fixed + changing)
+    blocks: list[str | dict[str, Any]] = [{"type": "text", "text": fixed, "cache_control": CACHE}]
+    return SystemMessage(blocks + ([{"type": "text", "text": changing}] if changing else []))
 
 
 def framework() -> str:
@@ -314,23 +335,25 @@ class SupportState(MessagesState):
 
 def build_agent(model: BaseChatModel, tools: list[BaseTool], plan: str = "") -> Runnable[Any, Any]:
     """The LangChain agent: model + tools + system prompt (+ the plan, if any)."""
-    prompt = PROMPT.read_text()
     if plan:
-        prompt += (
+        plan = (
             "\n\n## Plan\n\nFollow this plan. If a tool result shows the plan cannot"
             " work, stop following it and handle the situation as your instructions say."
             f"\n\n{plan}"
         )
-    return create_agent(model=model, tools=tools, system_prompt=prompt)
+    return create_agent(model=model, tools=tools, system_prompt=_system(model, PROMPT.read_text(), plan))
 
 
 def build_workflow(model: BaseChatModel, tools: list[BaseTool]):
     """The LangGraph workflow: do what the customer just agreed to, plan the rest, then let the agent follow the plan."""
     tool_list = "\n".join(f"- {t.name}: {t.description}" for t in tools)
-    planner_prompt = SystemMessage(
-        f"{PLANNER_PROMPT.read_text()}\n\n## The agent's tools\n\n{tool_list}"
+    planner_prompt = _system(
+        model, f"{PLANNER_PROMPT.read_text()}\n\n## The agent's tools\n\n{tool_list}"
         f"\n\n## The agent's instructions\n\n{PROMPT.read_text()}"
     )
+
+    # Claude is given the tools whenever the conversation holds tool calls, but the planner may not use them.
+    planning = model.bind_tools(tools, tool_choice={"type": "none"}) if _is_claude(model) else model
 
     def carry_out(state: SupportState) -> dict[str, Any]:
         if recording():  # here and not in run_agent, because the simulator runs the workflow itself
@@ -345,8 +368,7 @@ def build_workflow(model: BaseChatModel, tools: list[BaseTool]):
         return {"messages": messages[len(state["messages"]):]}
 
     def planner(state: SupportState) -> dict[str, str]:
-        reply = model.invoke([planner_prompt, *state["messages"]])
-        return {"plan": str(reply.content)}
+        return {"plan": planning.invoke([planner_prompt, *state["messages"]]).text}
 
     def support_agent(state: SupportState) -> dict[str, Any]:
         plan = state["plan"]
@@ -358,6 +380,11 @@ def build_workflow(model: BaseChatModel, tools: list[BaseTool]):
             messages = dspy_agent.answer(model, tools, PROMPT.read_text(), plan, state["messages"], MAX_STEPS)
         else:
             messages = build_agent(model, tools, plan).invoke({"messages": state["messages"]})["messages"]
+        if messages[-1].response_metadata.get("stop_reason") == "refusal":
+            raise RuntimeError("Claude's safety check declined to answer")
+        # Claude's thinking only fits the exact instructions it was made with, and the plan in them changes with
+        # every customer message. So it stays within one turn, and only the text and the tool calls are kept.
+        messages = [m.model_copy(update={"content": m.text}) if isinstance(m, AIMessage) else m for m in messages]
         # Code adds the question, so the customer always sees exactly what they are agreeing to.
         return {"messages": confirm.ask(confirm.take_back(messages), new_from=len(state["messages"]))}
 
