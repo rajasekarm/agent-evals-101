@@ -1,7 +1,7 @@
 """Which agent gave this answer? A name and the settings behind it, for MLflow's "Agent versions" page.
 
-    langchain-gpt-5.6-luna-a1b2c3d                    the code and prompts of commit a1b2c3d
-    langchain-gpt-5.6-luna-a1b2c3d-changed-9f8e7d     that commit, plus changes not committed yet
+    langchain-gpt-5-6-luna-a1b2c3d                    the code and prompts of commit a1b2c3d
+    langchain-gpt-5-6-luna-a1b2c3d-changed-9f8e7d     that commit, plus changes not committed yet
 
 Only what makes up the agent counts: its code, its prompts, its libraries and the store's
 data. A changed test or document does not make an agent "changed".
@@ -9,6 +9,7 @@ data. A changed test or document does not make an agent "changed".
 Settings of a test, such as which cases were run, belong to the run and are not here.
 """
 
+import re
 import subprocess
 from functools import cache
 from hashlib import sha256
@@ -58,7 +59,8 @@ def describe(
     # The improvement loop tries out prompts from a folder of its own, so the text is compared, not the file.
     changed = [name for name, text in prompts.items() if text != _committed(name)]
     model_name = getattr(model, "model_name", None) or model._llm_type
-    name = f"{framework}-{model_name}-{commit[:7]}"
+    # MLflow refuses these characters in a name, the dot of gpt-5.6 included.
+    name = re.sub(r"""[/:.%"']""", "-", f"{framework}-{model_name}-{commit[:7]}")
     if code_changes or changed:
         name += f"-changed-{_hash(code_changes, *prompts.values())[:6]}"
     params = {
