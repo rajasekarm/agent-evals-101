@@ -196,7 +196,8 @@ never changes, only the two files in `prompts/`. One round:
 1. **Test:** the agent handles 180 practice conversations and code scores them.
 2. **Edit:** Claude reads the biggest group of failures and both prompts, and
    proposes one small edit.
-3. **Retest:** first that group only, then everything if the group got better.
+3. **Retest:** first the conversations Claude says the edit should fix, then everything if
+   those got better.
 4. **Keep or drop:** keep the edit if there are at least 3 fewer failures and no
    other group has more than 2 extra. Small differences can be luck, so a group
    that looks worse is tested again with both versions before deciding.
@@ -211,6 +212,16 @@ Put `OPENAI_API_KEY` and `ANTHROPIC_API_KEY` in `.env`, then:
 python evals/improve.py --self-test     # checks the loop itself, free
 python evals/improve.py --budget 3      # spends at most $3, OpenAI and Claude together
 git diff prompts/                       # see what it changed
+```
+
+The agent now gets nearly all of those right, so there is little left to learn from them. `--tau` uses the
+harder tau2-bench cases: the 73 practice cases, then the 39 hidden ones as the exam, which Claude never sees.
+Each case is run twice, because one run differs from the next by several cases, and an edit is kept only with
+at least 8 fewer failures out of 146. To save paying for the first test, start from two saved runs of `tau.py`.
+They must be of the agent as it is now:
+
+```bash
+python evals/improve.py --tau --budget 5 --start RUN1.jsonl RUN2.jsonl
 ```
 
 Every edit it tried, and why it was kept or dropped, is in

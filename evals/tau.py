@@ -126,7 +126,7 @@ def told(fact: str, replies: str) -> bool:
 
 
 def check(case: Case, messages: list[BaseMessage]) -> list[str]:
-    task = TASKS[case.id.removeprefix("tau-")]
+    task = TASKS[case.id.removeprefix("tau-").split("@")[0]]  # the improvement loop runs tau-5 as tau-5@1 and tau-5@2
     expected, made = expected_changes(task), made_changes(messages)
     problems = [f"not done: {' '.join(c)}" for c in (expected - made).elements()]
     problems += [f"wrongly done: {' '.join(c)}" for c in (made - expected).elements()]
