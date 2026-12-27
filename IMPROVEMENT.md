@@ -280,7 +280,7 @@ New problems:
 from luck. Three runs per case would show more.
 
 **Tested three times on the same 73 cases with LangChain: 50, 56 and 53 right,** against 46 and 43
-before. All tools 38, 44 and 41 of 54; missing tool 12 of 19 each time. $1.87 for the three.
+before. All tools 38, 44 and 41 of 54; missing tool 12 of 19 each time. $2.13 for the three.
 
 - No false "done" was seen in the failed runs of cases 8 and 99. Each was right in only one run of three.
 - The refund cases (48, 84, 92) and case 23 were right every time.
@@ -300,7 +300,7 @@ The same agent, rules, tools and 73 cases, three runs each. Only the loop that c
 | Average, missing tool (19) | 12 | 13 |
 | Right in all three runs | 43 cases | 41 cases |
 | Never right | 12 cases | 12 cases |
-| Cost of three runs | $1.87 | $1.49 |
+| Cost of three runs | $2.13 | $1.64 |
 
 - **The gap of 2 is within luck:** one framework's own runs differ by up to 6.
 - **10 cases fail every time with both:** 5, 21, 44, 45, 52, 59, 76, 87, 88 and 109. The framework is
@@ -312,6 +312,9 @@ The same agent, rules, tools and 73 cases, three runs each. Only the loop that c
 - One conversation failed to finish in each set and counts as wrong: 8 with LangChain (the runaway
   reply), and 46 with DSPy (OpenAI's usage filter refused the prompt; it was right in the other two runs).
 - LangChain's cost includes about $0.16 for the runaway reply.
+- These costs were first given as $1.87 and $1.49. OpenAI charges 1.25 times the input price for text it
+  writes to its cache, and the scripts counted it at the plain price. The costs in earlier steps are too
+  low in the same way. The scripts are fixed.
 
 LangChain stays the default.
 

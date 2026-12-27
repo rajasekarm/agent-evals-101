@@ -42,10 +42,12 @@ from simulate import CUSTOMER_MODEL, ROOT, SITUATIONS, WORKERS, Case, Result, ma
 
 IMPROVER = "claude-opus-5-6"
 AGENT = os.environ.get("AGENT_MODEL") or agent.DEFAULT_MODEL
-PRICES = {  # dollars per 1M tokens: input, cached input, output
-    "gpt-5.6-luna": (0.20, 0.02, 1.20),
-    "gpt-5.6-terra": (2.00, 0.20, 12.00),
-    IMPROVER: (4.00, 0.20, 20.00),
+PRICES = {  # dollars per 1M tokens: input, input read from the cache, input written to it, output
+    "gpt-5.6-luna": (0.20, 0.02, 0.25, 1.20),
+    "gpt-5.6-terra": (2.00, 0.20, 2.50, 12.00),
+    "claude-haiku-5-5": (0.10, 0.01, 0.125, 0.50),  # five times this for a prompt over 100,000 tokens; ours are far shorter
+    "claude-sonnet-5-6": (2.00, 0.10, 2.50, 10.00),
+    IMPROVER: (4.00, 0.20, 5.00, 20.00),
 }
 PRACTICE_SEED, EXAM_SEED = 3, 6  # 4 was the exam of the first run
 CONVERSATION = 0.0025  # typical cost, measured over 180 conversations
@@ -114,8 +116,9 @@ def cost(tokens: dict[str, dict[str, int]]) -> float:
     total = 0.0
     for model, u in tokens.items():
         # OpenAI may answer with a dated name, such as gpt-5.6-luna-2026-10-01.
-        fresh, cached, output = next(p for name, p in PRICES.items() if model.startswith(name))
-        total += ((u["input"] - u["cached"]) * fresh + u["cached"] * cached + u["output"] * output) / 1e6
+        fresh, cached, written, output = next(p for name, p in PRICES.items() if model.startswith(name))
+        new = u["input"] - u["cached"] - u.get("written", 0)  # runs saved before 27 December 2026 have no "written"
+        total += (new * fresh + u["cached"] * cached + u.get("written", 0) * written + u["output"] * output) / 1e6
     return total
 
 
@@ -460,6 +463,7 @@ def self_test() -> None:
         paid = sum(pool.map(call, range(200)))
     assert paid == 33 and budget.spent <= 1.0, (paid, budget.spent)
     assert abs(cost({"gpt-5.6-luna": {"input": 1_000_000, "cached": 500_000, "output": 1_000_000}}) - 1.31) < 1e-9
+    assert abs(cost({"claude-haiku-5-5": {"input": 1_000_000, "cached": 500_000, "written": 200_000, "output": 0}}) - 0.06) < 1e-9
 
     assert "Escalate exchanges." in improver_prompt(start, "return-pending", run(start, cases[:1]), [])
     print("self-test passed")

@@ -326,7 +326,9 @@ def run_case(case: Case, judged: bool = True, record: bool = True,
             span.update(output=result.transcript)
             score(span.trace_id, asdict(result), judged)
     result.tokens = {
-        model: {"input": u["input_tokens"], "cached": u.get("input_token_details", {}).get("cache_read", 0), "output": u["output_tokens"]}
+        model: {"input": u["input_tokens"], "cached": (d := u.get("input_token_details", {})).get("cache_read", 0),
+                # LangChain counts what Claude wrote to its five-minute cache under a name of its own.
+                "written": d.get("cache_creation", 0) + d.get("ephemeral_5m_input_tokens", 0), "output": u["output_tokens"]}
         for model, u in usage.usage_metadata.items()}
     return result
 
