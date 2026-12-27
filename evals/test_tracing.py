@@ -73,13 +73,11 @@ def test_a_version_says_what_it_is_made_of(monkeypatch: pytest.MonkeyPatch) -> N
     changed, params = version.describe("langchain", model, tools, {**prompts, "system.md": "edited"}, 20)
     assert changed.startswith(name + "-changed-") and params["uncommitted_changes"] == "system.md"
     monkeypatch.setattr(version, "_code", lambda: ("a1b2c3d" * 5, "main", "123"))
-    assert version.describe("dspy", model, tools, prompts, 20)[0].startswith("dspy-some-model-5-6-a1b2c3d-changed-")
+    assert version.describe("langchain", model, tools, prompts, 20)[0].startswith("langchain-some-model-5-6-a1b2c3d-changed-")
 
 
-@pytest.mark.parametrize("framework", ["langchain", "dspy"])
-def test_every_step_reaches_mlflow(framework: str, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_every_step_reaches_mlflow(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("TRACING", "mlflow")
-    monkeypatch.setenv("AGENT_FRAMEWORK", framework)
     monkeypatch.setattr(tracing, "EXPERIMENT", "tracing-tests")
     monkeypatch.setattr(tracing.warnings, "warn", lambda *_, **__: None)
     if not tracing._mlflow_ready():
@@ -104,7 +102,7 @@ def test_every_step_reaches_mlflow(framework: str, monkeypatch: pytest.MonkeyPat
         assert trace.info.tags["simulated"] == "true"
         [made_by] = [m for m in mlflow.search_logged_models(output_format="list")
                      if m.model_id == trace.info.trace_metadata["mlflow.modelId"]]
-        assert made_by.name.startswith(f"{framework}-scripted-") and made_by.params["framework"] == framework
+        assert made_by.name.startswith("langchain-scripted-") and made_by.params["framework"] == "langchain"
         before = len(mlflow.search_logged_models(output_format="list"))
         tracing._version_id.cache_clear()
         assert tracing._version_id(made_by.name, tuple(made_by.params.items())) == made_by.model_id, "reused, not made again"

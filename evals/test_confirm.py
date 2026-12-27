@@ -29,33 +29,26 @@ OWNER = SCENARIOS["return-delivered-item"]["customer"]
 PENDING_OWNER = SCENARIOS["cancel-pending-order"]["customer"]
 
 
-@pytest.fixture(autouse=True, params=["langchain", "dspy"])
-def framework(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> str:
-    """Every test here must pass for both versions of the agent."""
-    monkeypatch.setenv("AGENT_FRAMEWORK", request.param)
+@pytest.fixture(autouse=True)
+def clean(monkeypatch: pytest.MonkeyPatch) -> None:
     # These conversations are made up, so they must not appear among the real ones.
     monkeypatch.delenv("TRACING", raising=False)
     # Only the yes is tested here, so nothing may stop a change before it. See test_verifier.py.
     monkeypatch.setenv("VERIFIER", "off")
-    return request.param
 
 
 class Scripted(BaseChatModel):
     """Plays the given moves in order: a tuple is a tool call, a string is a reply. The planner gets no move."""
 
     moves: list[Any]
-    submits: bool = False  # DSPy's ReAct replies by calling its own `submit` tool
     seen: list[Any] = []  # what the agent sent, for tests that look
-    options: list[Any] = []  # and how it asked for tool calls
 
     @property
     def _llm_type(self) -> str:
         return "scripted"
 
-    def bind_tools(self, tools: Any, **options: Any) -> "Scripted":  # pyright: ignore[reportIncompatibleMethodOverride]
-        self.options.append(options)
-        submits = any(isinstance(t, dict) and t["function"]["name"] == "submit" for t in tools)
-        return self.model_copy(update={"submits": submits})
+    def bind_tools(self, tools: Any, **_: Any) -> "Scripted":  # pyright: ignore[reportIncompatibleMethodOverride]
+        return self
 
     def _generate(self, messages: list[BaseMessage], *_: Any, **__: Any) -> ChatResult:
         if messages[0].text.startswith("You plan how"):
@@ -63,8 +56,6 @@ class Scripted(BaseChatModel):
         else:
             self.seen.append(messages)
             move = self.moves.pop(0)
-            if self.submits and isinstance(move, str):
-                move = ("submit", {"reply": move})
             reply = AIMessage(move) if isinstance(move, str) else AIMessage(
                 "", tool_calls=[{"name": move[0], "args": move[1], "id": f"call-{uuid4()}"}])
         return ChatResult(generations=[ChatGeneration(message=reply)])
@@ -117,7 +108,7 @@ def test_nothing_else_cancels(turns: list[tuple[str, list[Any]]]) -> None:
     assert status(conn, PENDING) == "pending"
 
 
-def test_the_next_turn_sees_the_whole_conversation(framework: str) -> None:
+def test_the_next_turn_sees_the_whole_conversation() -> None:
     conn = fresh_store()
     first = run_agent("Cancel it", PENDING_OWNER, conn=conn, model=Scripted(moves=[CANCEL, "I need your yes."]))["messages"]
     model = Scripted(moves=["ok"])
@@ -126,11 +117,6 @@ def test_the_next_turn_sees_the_whole_conversation(framework: str) -> None:
     expected = [("system", "support agent"), ("human", "Cancel it"), ("ai", "cancel_order"),
                 ("tool", "confirmation_needed"), ("ai", "I need your yes."), ("human", "Yes"),
                 ("ai", "cancel_order"), ("tool", "customer_agreed_to")]  # done by code, before the model's turn
-    if framework == "dspy":
-        expected.append(expected.pop(5))  # the message being answered comes last there
-        expected.insert(5, ("tool", "Sent."))  # a reply is a tool call there, so it has a result
-        assert model.options == [{"tool_choice": "required", "parallel_tool_calls": False}]
-        assert "Follow the script" in sent[-1][1], "the plan is given with the customer's message"
     assert [t for t, _ in sent] == [t for t, _ in expected]
     assert all(words in text for (_, text), (_, words) in zip(sent, expected))
     assert HOW_TO_CONFIRM[:20] in sent[4][1], "it also sees the question that code added to its reply"

@@ -14,9 +14,6 @@ The workflow has three steps:
 
 The plan is kept in the workflow state, so it can be printed and evaluated.
 
-With AGENT_FRAMEWORK=dspy, the last step runs DSPy's ReAct loop instead of
-`create_agent`: see dspy_agent.py. Everything else stays the same.
-
 Changing an order in any way needs the customer's yes, and a refused customer is handed to
 a human only if they asked for a person. Both are enforced in code, not left to the
 prompts: see confirm.py.
@@ -45,7 +42,6 @@ from .tracing import recording, set_version, traced
 
 PROMPT = Path(__file__).resolve().parents[2] / "prompts" / "system.md"
 PLANNER_PROMPT = Path(__file__).resolve().parents[2] / "prompts" / "planner.md"
-MAX_STEPS = 20  # rounds of DSPy's loop
 DEFAULT_MODEL = "gpt-5.6-luna"  # OpenAI's low-cost model with tool calling
 CACHE = {"type": "ephemeral"}  # Claude keeps it for five minutes after its last use
 
@@ -320,8 +316,6 @@ def default_model() -> BaseChatModel:
     """The model AGENT_MODEL names: a Claude model, or any OpenAI chat model that supports tool calls."""
     name = os.environ.get("AGENT_MODEL") or DEFAULT_MODEL
     if name.startswith("claude"):
-        if framework() == "dspy":
-            raise ValueError("DSPy's loop has only been set up for OpenAI models: use AGENT_FRAMEWORK=langchain with Claude")
         from langchain_anthropic import ChatAnthropic
 
         # Claude thinks before it answers, and newer models cannot turn that off: effort sets how much.
@@ -345,14 +339,6 @@ def _system(model: BaseChatModel, fixed: str, changing: str = "") -> SystemMessa
         return SystemMessage(fixed + changing)
     blocks: list[str | dict[str, Any]] = [{"type": "text", "text": fixed, "cache_control": CACHE}]
     return SystemMessage(blocks + ([{"type": "text", "text": changing}] if changing else []))
-
-
-def framework() -> str:
-    """Which agent loop to run: 'langchain' (the default) or 'dspy'. Set it with AGENT_FRAMEWORK."""
-    name = os.environ.get("AGENT_FRAMEWORK") or "langchain"
-    if name not in ("langchain", "dspy"):
-        raise ValueError(f"AGENT_FRAMEWORK must be 'langchain' or 'dspy', not {name!r}")
-    return name
 
 
 class SupportState(MessagesState):
@@ -386,9 +372,8 @@ def build_workflow(model: BaseChatModel, tools: list[BaseTool]):
     def carry_out(state: SupportState) -> dict[str, Any]:
         if recording():  # here and not in run_agent, because the simulator runs the workflow itself
             set_version(*version.describe(
-                framework(), model, tools, {p.name: p.read_text() for p in (PROMPT, PLANNER_PROMPT)},
-                # LangChain sets its own limit inside create_agent; DSPy's is ours.
-                MAX_STEPS if framework() == "dspy" else build_agent(model, tools).config["recursion_limit"]))
+                "langchain", model, tools, {p.name: p.read_text() for p in (PROMPT, PLANNER_PROMPT)},
+                build_agent(model, tools).config["recursion_limit"]))
         messages, node = list(state["messages"]), ToolNode(tools)
         for name, args in confirm.agreed_calls(messages):
             messages.append(AIMessage("", tool_calls=[{"name": name, "args": args, "id": f"agreed-{len(messages)}"}]))
@@ -402,12 +387,7 @@ def build_workflow(model: BaseChatModel, tools: list[BaseTool]):
         plan = state["plan"]
         if isinstance(state["messages"][-1], HumanMessage):  # carry_out did nothing
             plan += f"\n\n{confirm.NOTHING_YET}"
-        if framework() == "dspy":
-            from . import dspy_agent  # only loaded when used: DSPy is slow to import
-
-            messages = dspy_agent.answer(model, tools, PROMPT.read_text(), plan, state["messages"], MAX_STEPS)
-        else:
-            messages = build_agent(model, tools, plan).invoke({"messages": state["messages"]})["messages"]
+        messages = build_agent(model, tools, plan).invoke({"messages": state["messages"]})["messages"]
         if messages[-1].response_metadata.get("stop_reason") == "refusal":
             raise RuntimeError("Claude's safety check declined to answer")
         # Claude's thinking only fits the exact instructions it was made with, and the plan in them changes with

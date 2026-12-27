@@ -33,7 +33,6 @@ from typing import Any
 
 import simulate  # first: it puts src/ on the path and loads .env
 from customer_support_agent import store, verifier
-from customer_support_agent.agent import framework
 from customer_support_agent.confirm import asks_for_a_person
 from harness import fresh_store
 from improve import AGENT, PRICES, Budget, OutOfBudget, cost
@@ -271,7 +270,7 @@ def main() -> None:
         finally:
             budget.settle(HOLD, spent)
 
-    out = ROOT / "data" / "conversations" / f"{datetime.now():%Y-%m-%d-%H%M%S}-{'new' if args.new else 'tau'}-{framework()}"
+    out = ROOT / "data" / "conversations" / f"{datetime.now():%Y-%m-%d-%H%M%S}-{'new' if args.new else 'tau'}-langchain"
     results: list[Result] = []
     with ThreadPoolExecutor(WORKERS) as pool:
         for r in pool.map(one, cases):

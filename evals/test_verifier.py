@@ -88,9 +88,7 @@ def test_it_asks_once_except_for_the_cancellation_reason() -> None:
     assert check("x", cancel("no longer needed"), *before, AIMessage("Why?"), "It is cheaper elsewhere.") == "cancel_reason"
 
 
-@pytest.mark.parametrize("framework", ["langchain", "dspy"])
-def test_in_a_conversation(framework: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("AGENT_FRAMEWORK", framework)
+def test_in_a_conversation(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("TRACING", raising=False)
     monkeypatch.delenv("VERIFIER", raising=False)
     conn = fresh_store()
@@ -144,9 +142,7 @@ def claude(monkeypatch: pytest.MonkeyPatch) -> Any:
     return use
 
 
-@pytest.mark.parametrize("framework", ["langchain", "dspy"])
-def test_claude_in_a_conversation(framework: str, claude: Any, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("AGENT_FRAMEWORK", framework)
+def test_claude_in_a_conversation(claude: Any) -> None:
     conn, fake = fresh_store(), claude(WRONG)
     first = [("I don't need it any more", [CANCEL, CANCEL, "Do you want to keep it?"])]
     with get_usage_metadata_callback() as usage:
