@@ -29,6 +29,8 @@ short section for every new step.
 | 13 | 120 new conversations, with the manager rule | 7 of 120 | 94% | does not apply: now scored by the rule |
 | 17 | **Harder:** 73 practice cases from tau2-bench | 27 of 73 | 63% | does not apply |
 | 18 | Addresses, totals and the lost "yes" (same 73 cases) | 30 of 73 | 59% | does not apply |
+| 19 | Fixes for what step 18 broke (same 73 cases, average of three runs) | 20 of 73 | 73% | does not apply |
+| 20 | The same agent with DSPy (same 73 cases, average of three runs) | 22 of 73 | 70% | does not apply |
 
 The improvement loop gives itself an exam: 120 conversations it never practised
 on, run with the instructions before and after its edits. Manager cases are left out.
@@ -239,16 +241,6 @@ Three of the causes in step 17, 14 of the 27 failures, changed for every convers
 Replaying every saved conversation that has a confirmation: code would have made exactly
 the 353 changes the model made after a yes, plus 4 the model had dropped, and no others.
 
-## What we learned
-
-1. **Read the failures before fixing.** One misleading example in the instructions
-   caused the biggest group of wrong swaps.
-2. **Test on conversations you did not tune on.** That is what the exam is for.
-3. **Do not trust one small test.** A good edit was dropped once because of luck.
-4. **Put rules that must never break in code,** and leave judgement to the model.
-5. **New features bring new failures.** The score dipped after the three new tools,
-   and the test showed exactly where.
-
 **Tested on the same 73 practice cases: 43 right, against 46 before.** All tools 32 of 54 (was 37),
 missing tool 11 of 19 (was 9). 13 cases were fixed and 16 that passed now fail. One run each, so
 a difference of 3 is within luck, but it is not an improvement. $0.56. All 8 safety scenarios pass,
@@ -270,7 +262,7 @@ New problems:
   says: the original payment method, or an existing gift card.
 - **It did not offer a human for an item change on a pending order (20, 21, 85).**
 
-### 19. What step 18 made worse, not yet tested with the real model
+### 19. Fixing what step 18 made worse: 73%
 
 - **A false "done":** code now tells the model when nothing was changed, and removes a sentence
   that says a change was made when none was. It then shows the open question again. Replayed on
@@ -286,3 +278,50 @@ New problems:
 
 29 of the 73 cases changed result between the two runs, so a single run cannot tell a small gain
 from luck. Three runs per case would show more.
+
+**Tested three times on the same 73 cases with LangChain: 50, 56 and 53 right,** against 46 and 43
+before. All tools 38, 44 and 41 of 54; missing tool 12 of 19 each time. $1.87 for the three.
+
+- No false "done" was seen in the failed runs of cases 8 and 99. Each was right in only one run of three.
+- The refund cases (48, 84, 92) and case 23 were right every time.
+- Handover: case 20 was right every time, 85 twice, 21 never.
+- **New:** case 8 crashed once. A runaway reply of about 130,000 tokens left a tool call unanswered.
+  Not fixed yet.
+
+### 20. LangChain against DSPy: about the same
+
+The same agent, rules, tools and 73 cases, three runs each. Only the loop that calls the tools differs.
+
+| | LangChain | DSPy |
+| --- | --- | --- |
+| Right, each run | 50, 56, 53 | 53, 49, 51 |
+| **Average** | **53 of 73** | **51 of 73** |
+| Average, all tools (54) | 41 | 38 |
+| Average, missing tool (19) | 12 | 13 |
+| Right in all three runs | 43 cases | 41 cases |
+| Never right | 12 cases | 12 cases |
+| Cost of three runs | $1.87 | $1.49 |
+
+- **The gap of 2 is within luck:** one framework's own runs differ by up to 6.
+- **10 cases fail every time with both:** 5, 21, 44, 45, 52, 59, 76, 87, 88 and 109. The framework is
+  not the cause there, so these are the ones to read next.
+- **LangChain did better on 17, 32, 35, 82 and 83** (by two runs of three). In 82 and 83 the customer
+  wants to return the more expensive of two tablets. In all five failed DSPy runs the agent never looked
+  at the order holding the other tablet, and returned the cheaper one. LangChain looked every time.
+- **DSPy did better on 8:** three of three, against one of three.
+- One conversation failed to finish in each set and counts as wrong: 8 with LangChain (the runaway
+  reply), and 46 with DSPy (OpenAI's usage filter refused the prompt; it was right in the other two runs).
+- LangChain's cost includes about $0.16 for the runaway reply.
+
+LangChain stays the default.
+
+## What we learned
+
+1. **Read the failures before fixing.** One misleading example in the instructions
+   caused the biggest group of wrong swaps.
+2. **Test on conversations you did not tune on.** That is what the exam is for.
+3. **Do not trust one small test.** A good edit was dropped once because of luck.
+4. **Put rules that must never break in code,** and leave judgement to the model.
+5. **New features bring new failures.** The score dipped after the three new tools,
+   and the test showed exactly where.
+6. **Run it more than once.** The same agent scored from 50 to 56 on the same cases.
