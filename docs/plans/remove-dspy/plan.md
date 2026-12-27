@@ -44,7 +44,7 @@ Out of scope: changes to the LangChain agent's behavior, prompts, tools or rules
 | Task | Do | Req | Files | Depends | Verify | Status |
 | --- | --- | --- | --- | --- | --- | --- |
 | T1 | Delete the DSPy loop and the choice of framework, with the tests that covered them | R1, R3, R5 | `src/customer_support_agent/dspy_agent.py` (delete), `src/customer_support_agent/agent.py`, `src/customer_support_agent/tracing.py`, `evals/simulate.py`, `evals/tau.py`, `evals/test_confirm.py`, `evals/test_claude.py`, `evals/test_tracing.py`, `evals/test_verifier.py` | None | `AGENT_FRAMEWORK=dspy .venv/bin/python -m pytest -q evals/test_confirm.py evals/test_claude.py evals/test_tracing.py evals/test_verifier.py` → 128 tests, 0 failed, only MLflow tests may skip; `git grep -niE "dspy\|AGENT_FRAMEWORK" -- src evals` → no output; `.venv/bin/python evals/simulate.py --help` and `.venv/bin/python evals/tau.py --help` → exit 0; `git diff` shows both still end run names in `-langchain` | Done |
-| T2 | Remove DSPy from the install list and the example settings | R2 | `requirements.txt`, `.env.example` | T1 | In a new temporary environment, `pip install -r requirements.txt`, then `python -c "import dspy"` → `ModuleNotFoundError`, and the four test files from T1 → 0 failed; `grep -niE "dspy\|AGENT_FRAMEWORK" requirements.txt .env.example` → no output | In progress |
+| T2 | Remove DSPy from the install list and the example settings | R2 | `requirements.txt`, `.env.example` | T1 | In a new temporary environment, `pip install -r requirements.txt`, then `python -c "import dspy"` → `ModuleNotFoundError`, and the four test files from T1 → 0 failed; `grep -niE "dspy\|AGENT_FRAMEWORK" requirements.txt .env.example` → no output | Done |
 | T3 | Describe only the current agent in the README, and note the removal in the improvement log | R4, R5 | `README.md`, `IMPROVEMENT.md` | None | `grep -niE "dspy\|AGENT_FRAMEWORK" README.md` → no output; `git diff IMPROVEMENT.md` → only added lines, saying DSPy was removed on the day of the change, at steps 15 and 20 | Done |
 
 ### M1/T1 notes
@@ -84,3 +84,4 @@ None
 - 2026-12-27 M1/T1 Done — `AGENT_FRAMEWORK=dspy .venv/bin/python -m pytest -q -rs` on the four test files → 128 passed, 0 skipped; no DSPy left in `src` or `evals`; both scripts start (committed)
 - 2026-12-27 M1 branch plan/remove-dspy/m1 → main, PR https://github.com/rajasekarm/agent-evals-101/pull/15
 - 2026-12-27 M1/T3 Done — `grep -niE "dspy|AGENT_FRAMEWORK" README.md` → no output; `git diff --numstat IMPROVEMENT.md` → 4 added, 0 deleted (committed)
+- 2026-12-27 M1/T2 Done — new environment from `requirements.txt`: `import dspy` → ModuleNotFoundError, four test files → 128 passed, 0 skipped; no DSPy left in `requirements.txt` or `.env.example` (committed)
