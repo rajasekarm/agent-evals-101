@@ -3,6 +3,7 @@
     python evals/tau.py --self-test          # free
     python evals/tau.py --budget 2           # the practice cases: saved, and traced
     python evals/tau.py --budget 2 --exam    # the hidden exam: prints counts, keeps no conversation
+    python evals/tau.py --budget 2 --new     # our own cases in the same format (new_cases.py), --exam for their check
 
 A conversation passes when the store ends up as tau2-bench says it should: the same returns,
 exchanges, cancellations and addresses, and nothing else. The customer must also be told the facts they
@@ -43,6 +44,11 @@ from test_trajectory import error_of, to_steps
 
 TASKS = {t["id"]: t for t in json.loads((ROOT / "data" / "tau_retail" / "tasks.json").read_text())}
 SPLIT: dict[str, list[str]] = json.loads((ROOT / "evals" / "tau_split.json").read_text())
+NEW = ROOT / "evals" / "new_cases.json"
+if NEW.exists():  # new_cases.py writes it
+    for part, tasks in json.loads(NEW.read_text()).items():
+        SPLIT[part] = [t["id"] for t in tasks]
+        TASKS |= {t["id"]: t for t in tasks}
 NO_TOOL = {"modify_pending_order_items", "modify_pending_order_payment", "modify_user_address"}
 MAX_TURNS = 20  # these customers want several things, each with its own yes
 HOLD = 0.10  # dollars held back per running conversation, well above what one should cost
@@ -198,7 +204,7 @@ def self_test() -> None:
     conn = fresh_store()
     cases = {i: make_case(i, conn) for i in TASKS}
     practice, exam, unusable = SPLIT["practice"], SPLIT["exam"], SPLIT["unusable"]
-    assert sorted(practice + exam + unusable) == sorted(TASKS), "every case is in exactly one part"
+    assert sorted(practice + exam + unusable) == sorted(i for i in TASKS if not i.startswith("new-")), "every case is in exactly one part"
     assert not {cases[i].customer for i in practice} & {cases[i].customer for i in exam}, "no customer is in both"
     for i in practice + exam:
         replay(TASKS[i], fresh_store(), cases[i].customer)
@@ -235,6 +241,7 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--budget", type=float, help="the most to spend, in dollars")
     parser.add_argument("--exam", action="store_true", help="the hidden exam: prints counts only")
+    parser.add_argument("--new", action="store_true", help="our own cases instead; with --exam, the 20 set aside as a check")
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
     if args.self_test:
@@ -246,7 +253,8 @@ def main() -> None:
     if verifier.mode() == "claude" and not os.environ.get("ANTHROPIC_API_KEY"):
         parser.error("VERIFIER=claude needs ANTHROPIC_API_KEY: without it every check would be skipped")
     conn = fresh_store()
-    cases = [make_case(i, conn) for i in SPLIT["exam" if args.exam else "practice"]]
+    part = ("new_check" if args.exam else "new") if args.new else ("exam" if args.exam else "practice")
+    cases = [make_case(i, conn) for i in SPLIT[part]]
     budget = Budget(args.budget)
 
     def one(case: Case) -> Result | None:
@@ -263,7 +271,7 @@ def main() -> None:
         finally:
             budget.settle(HOLD, spent)
 
-    out = ROOT / "data" / "conversations" / f"{datetime.now():%Y-%m-%d-%H%M%S}-tau-{framework()}"
+    out = ROOT / "data" / "conversations" / f"{datetime.now():%Y-%m-%d-%H%M%S}-{'new' if args.new else 'tau'}-{framework()}"
     results: list[Result] = []
     with ThreadPoolExecutor(WORKERS) as pool:
         for r in pool.map(one, cases):

@@ -144,6 +144,16 @@ The remaining 2 cases have a right answer that the store's rules refuse. Cases t
 change the agent has no tool for are counted apart: there it must hand over. The score is not
 comparable with tau2-bench's own; `evals/tau.py` says why.
 
+`new_cases.py` makes 60 more in the same format, for customers tau2-bench never uses: 20 situations,
+three customers each. 40 are for practice and 20 are set aside as a check. The check has the same
+situations with other customers, so it is easier than tau2-bench's exam.
+
+```bash
+python evals/new_cases.py --self-test          # free: every right answer is possible, and scored as right
+python evals/tau.py --budget 1 --new           # the 40 new practice cases
+python evals/tau.py --budget 1 --new --exam    # the 20 set aside: prints counts only
+```
+
 ### Seeing runs in MLflow
 
 Optional and free: [MLflow](https://mlflow.org/docs/latest/genai/tracing/) runs on

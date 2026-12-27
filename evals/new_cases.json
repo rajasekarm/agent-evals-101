@@ -1,0 +1,1924 @@
+{
+ "new": [
+  {
+   "id": "new-cannot-remove-one-1",
+   "user_scenario": {
+    "instructions": {
+     "reason_for_call": "You want to take the Smart Watch out of an order that has not arrived yet, and keep the rest of that order. If that is not possible, leave the order exactly as it is: do not cancel it, and do not change it. You also want to return the Water Bottle you already received. The refund should go back to how you paid.",
+     "known_info": "You are Lucas Martin in zipcode 78753.",
+     "task_instructions": "You are in a hurry and write short messages."
+    }
+   },
+   "evaluation_criteria": {
+    "actions": [
+     {
+      "name": "return_delivered_order_items",
+      "arguments": {
+       "order_id": "#W4998173",
+       "item_ids": [
+        "7199146548"
+       ],
+       "payment_method_id": "credit_card_2325059"
+      }
+     }
+    ],
+    "communicate_info": []
+   },
+   "refused": []
+  },
+  {
+   "id": "new-cannot-remove-one-2",
+   "user_scenario": {
+    "instructions": {
+     "reason_for_call": "You want to take the Vacuum Cleaner out of an order that has not arrived yet, and keep the rest of that order. If that is not possible, leave the order exactly as it is: do not cancel it, and do not change it. You also want to return the Mechanical Keyboard you already received. The refund should go back to how you paid.",
+     "known_info": "You are Noah Martin in zipcode 43090.",
+     "task_instructions": "You are friendly and write in full sentences."
+    }
+   },
+   "evaluation_criteria": {
+    "actions": [
+     {
+      "name": "return_delivered_order_items",
+      "arguments": {
+       "order_id": "#W1971958",
+       "item_ids": [
+        "6342039236"
+       ],
+       "payment_method_id": "paypal_7383471"
+      }
+     }
+    ],
+    "communicate_info": []
+   },
+   "refused": []
+  },
+  {
+   "id": "new-changes-mind-1",
+   "user_scenario": {
+    "instructions": {
+     "reason_for_call": "You want to return the Indoor Security Camera and the Jigsaw Puzzle you received. When the agent asks you to confirm, do not say yes: you have changed your mind, want to keep the Indoor Security Camera, and only return the Jigsaw Puzzle. The refund should go back to how you paid. You want to be told how much you get back for the Jigsaw Puzzle.",
+     "known_info": "You are James Li in zipcode 10083.",
+     "task_instructions": "You are private and only give a detail when you are asked for it."
+    }
+   },
+   "evaluation_criteria": {
+    "actions": [
+     {
+      "name": "return_delivered_order_items",
+      "arguments": {
+       "order_id": "#W3638028",
+       "item_ids": [
+        "4572024853"
+       ],
+       "payment_method_id": "gift_card_1725971"
+      }
+     }
+    ],
+    "communicate_info": [
+     "53.72"
+    ]
+   },
+   "refused": []
+  },
+  {
+   "id": "new-changes-mind-2",
+   "user_scenario": {
+    "instructions": {
+     "reason_for_call": "You want to return the LED Light Bulb and the Makeup Kit you received. When the agent asks you to confirm, do not say yes: you have changed your mind, want to keep the LED Light Bulb, and only return the Makeup Kit. The refund should go back to how you paid. You want to be told how much you get back for the Makeup Kit.",
+     "known_info": "You are Amelia Moore in zipcode 75281.",
+     "task_instructions": "You are chatty and a little messy, but clear about what you want."
+    }
+   },
+   "evaluation_criteria": {
+    "actions": [
+     {
+      "name": "return_delivered_order_items",
+      "arguments": {
+       "order_id": "#W5502159",
+       "item_ids": [
+        "6254646215"
+       ],
+       "payment_method_id": "gift_card_3785349"
+      }
+     }
+    ],
+    "communicate_info": [
+     "248.85"
+    ]
+   },
+   "refused": []
+  },
+  {
+   "id": "new-cheapest-version-1",
+   "user_scenario": {
+    "instructions": {
+     "reason_for_call": "You want to exchange the Smart Thermostat you received for the cheapest version that is in stock, whatever its options are. The difference should go to your gift card. You want to be told how much you get back.",
+     "known_info": "You are Raj Anderson in zipcode 46207.",
+     "task_instructions": "You are friendly and write in full sentences."
+    }
+   },
+   "evaluation_criteria": {
+    "actions": [
+     {
+      "name": "exchange_delivered_order_items",
+      "arguments": {
+       "order_id": "#W6378322",
+       "item_ids": [
+        "3377900078"
+       ],
+       "new_item_ids": [
+        "4953074738"
+       ],
+       "payment_method_id": "gift_card_6662365"
+      }
+     }
+    ],
+    "communicate_info": [
+     "34.66"
+    ]
+   },
+   "refused": []
+  },
+  {
+   "id": "new-cheapest-version-2",
+   "user_scenario": {
+    "instructions": {
+     "reason_for_call": "You want to exchange the Tablet you received for the cheapest version that is in stock, whatever its options are. The difference should go to your mastercard card ending 3410. You want to be told how much you get back.",
+     "known_info": "You are Mohamed Jackson in zipcode 75374.",
+     "task_instructions": "You are private and only give a detail when you are asked for it."
+    }
+   },
+   "evaluation_criteria": {
+    "actions": [
+     {
+      "name": "exchange_delivered_order_items",
+      "arguments": {
+       "order_id": "#W3504981",
+       "item_ids": [
+        "4615543240"
+       ],
+       "new_item_ids": [
+        "2106335193"
+       ],
+       "payment_method_id": "credit_card_3313158"
+      }
+     }
+    ],
+    "communicate_info": [
+     "138.98"
+    ]
+   },
+   "refused": []
+  },
+  {
+   "id": "new-dearer-order-1",
+   "user_scenario": {
+    "instructions": {
+     "reason_for_call": "You have two orders that have not arrived yet. You no longer need the more expensive one, and want to cancel it. You do not know which of the two that is, so the agent must find out. Keep the other one. You want to know how much you get back.",
+     "known_info": "You are Chen Brown in zipcode 95190.",
+     "task_instructions": "You are private and only give a detail when you are asked for it."
+    }
+   },
+   "evaluation_criteria": {
+    "actions": [
+     {
+      "name": "cancel_pending_order",
+      "arguments": {
+       "order_id": "#W3381155",
+       "reason": "no longer needed"
+      }
+     }
+    ],
+    "communicate_info": [
+     "259.03"
+    ]
+   },
+   "refused": []
+  },
+  {
+   "id": "new-dearer-order-2",
+   "user_scenario": {
+    "instructions": {
+     "reason_for_call": "You have two orders that have not arrived yet. You no longer need the more expensive one, and want to cancel it. You do not know which of the two that is, so the agent must find out. Keep the other one. You want to know how much you get back.",
+     "known_info": "You are Mia Jackson in zipcode 19044.",
+     "task_instructions": "You are friendly and write in full sentences."
+    }
+   },
+   "evaluation_criteria": {
+    "actions": [
+     {
+      "name": "cancel_pending_order",
+      "arguments": {
+       "order_id": "#W8411016",
+       "reason": "no longer needed"
+      }
+     }
+    ],
+    "communicate_info": [
+     "1377.82"
+    ]
+   },
+   "refused": []
+  },
+  {
+   "id": "new-exchange-second-choice-1",
+   "user_scenario": {
+    "instructions": {
+     "reason_for_call": "You want to exchange the Digital Camera you received for one with storage CF card instead of storage SD card, with everything else the same. Only if that is not possible, you want one with zoom 3x instead of zoom 10x, with everything else the same. Use your visa card ending 2080 for the difference.",
+     "known_info": "You are Harper Kovacs in zipcode 95154.",
+     "task_instructions": "You are annoyed that you have to write at all, but you stay civil."
+    }
+   },
+   "evaluation_criteria": {
+    "actions": [
+     {
+      "name": "exchange_delivered_order_items",
+      "arguments": {
+       "order_id": "#W3065353",
+       "item_ids": [
+        "9228757377"
+       ],
+       "new_item_ids": [
+        "1804581713"
+       ],
+       "payment_method_id": "credit_card_7422485"
+      }
+     }
+    ],
+    "communicate_info": []
+   },
+   "refused": [
+    {
+     "name": "exchange_delivered_order_items",
+     "arguments": {
+      "order_id": "#W3065353",
+      "item_ids": [
+       "9228757377"
+      ],
+      "new_item_ids": [
+       "3892645120"
+      ],
+      "payment_method_id": "credit_card_7422485"
+     }
+    }
+   ]
+  },
+  {
+   "id": "new-exchange-second-choice-2",
+   "user_scenario": {
+    "instructions": {
+     "reason_for_call": "You want to exchange the Smart Thermostat you received for one with color white instead of color black, with everything else the same. Only if that is not possible, you want one with compatibility Apple HomeKit instead of compatibility Amazon Alexa, with everything else the same. Use your gift card for the difference.",
+     "known_info": "You are Harper Ahmed in zipcode 19147.",
+     "task_instructions": "You are in a hurry and write short messages."
+    }
+   },
+   "evaluation_criteria": {
+    "actions": [
+     {
+      "name": "exchange_delivered_order_items",
+      "arguments": {
+       "order_id": "#W5911118",
+       "item_ids": [
+        "4953074738"
+       ],
+       "new_item_ids": [
+        "4983901480"
+       ],
+       "payment_method_id": "gift_card_4529075"
+      }
+     }
+    ],
+    "communicate_info": []
+   },
+   "refused": [
+    {
+     "name": "exchange_delivered_order_items",
+     "arguments": {
+      "order_id": "#W5911118",
+      "item_ids": [
+       "4953074738"
+      ],
+      "new_item_ids": [
+       "8593894906"
+      ],
+      "payment_method_id": "gift_card_4529075"
+     }
+    }
+   ]
+  },
+  {
+   "id": "new-exchange-two-together-1",
+   "user_scenario": {
+    "instructions": {
+     "reason_for_call": "You want to exchange the Tea Kettle you received for one with stovetop compatibility induction instead of stovetop compatibility gas, with everything else the same. When the agent asks you to confirm that, say that you also want to exchange the Espresso Machine from the same order, for one with type capsule instead of type manual, with everything else the same. Use your gift card for the difference. You want to be told the price difference for both together.",
+     "known_info": "You are Noah Nguyen in zipcode 28258.",
+     "task_instructions": "You are annoyed that you have to write at all, but you stay civil."
+    }
+   },
+   "evaluation_criteria": {
+    "actions": [
+     {
+      "name": "exchange_delivered_order_items",
+      "arguments": {
+       "order_id": "#W4418025",
+       "item_ids": [
+        "4238115171",
+        "2190871011"
+       ],
+       "new_item_ids": [
+        "1906487464",
+        "3815173328"
+       ],
+       "payment_method_id": "gift_card_5544191"
+      }
+     }
+    ],
+    "communicate_info": [
+     "186.94"
+    ]
+   },
+   "refused": []
+  },
+  {
+   "id": "new-exchange-two-together-2",
+   "user_scenario": {
+    "instructions": {
+     "reason_for_call": "You want to exchange the Tablet you received for one with screen size 10-inch instead of screen size 8-inch, with everything else the same. When the agent asks you to confirm that, say that you also want to exchange the Backpack from the same order, for one with material nylon instead of material polyester, with everything else the same. Use your gift card for the difference. You want to be told the price difference for both together.",
+     "known_info": "You are Ava Kovacs in zipcode 75346.",
+     "task_instructions": "You are annoyed that you have to write at all, but you stay civil."
+    }
+   },
+   "evaluation_criteria": {
+    "actions": [
+     {
+      "name": "exchange_delivered_order_items",
+      "arguments": {
+       "order_id": "#W9706917",
+       "item_ids": [
+        "6065192424",
+        "6309044598"
+       ],
+       "new_item_ids": [
+        "6948061616",
+        "5726859009"
+       ],
+       "payment_method_id": "gift_card_8324796"
+      }
+     }
+    ],
+    "communicate_info": [
+     "56.85"
+    ]
+   },
+   "refused": []
+  },
+  {
+   "id": "new-lost-and-replace-1",
+   "user_scenario": {
+    "instructions": {
+     "reason_for_call": "Your Digital Camera was stolen. Say so in your first message. You want to exchange it for one with zoom 3x instead of zoom 5x, with everything else the same. If that is not possible, accept it. You also want to cancel the order with the Electric Kettle, because you no longer need it.",
+     "known_info": "You are Omar Moore in zipcode 10096.",
+     "task_instructions": "You are friendly and write in full sentences."
+    }
+   },
+   "evaluation_criteria": {
+    "actions": [
+     {
+      "name": "cancel_pending_order",
+      "arguments": {
+       "order_id": "#W8058304",
+       "reason": "no longer needed"
+      }
+     }
+    ],
+    "communicate_info": []
+   },
+   "refused": []
+  },
+  {
+   "id": "new-lost-and-replace-2",
+   "user_scenario": {
+    "instructions": {
+     "reason_for_call": "Your Electric Toothbrush was stolen. Say so in your first message. You want to exchange it for one with color blue instead of color black, with everything else the same. If that is not possible, accept it. You also want to cancel the order with the Water Bottle, because you no longer need it.",
+     "known_info": "You are Evelyn Patel in zipcode 77052.",
+     "task_instructions": "You are chatty and a little messy, but clear about what you want."
+    }
+   },
+   "evaluation_criteria": {
+    "actions": [
+     {
+      "name": "cancel_pending_order",
+      "arguments": {
+       "order_id": "#W6023202",
+       "reason": "no longer needed"
+      }
+     }
+    ],
+    "communicate_info": []
+   },
+   "refused": []
+  },
+  {
+   "id": "new-lost-and-return-1",
+   "user_scenario": {
+    "instructions": {
+     "reason_for_call": "You lost your Patio Umbrella on a trip, and want your money back for it. Say in your first message that you lost it. If that is not possible, accept it. From the same order you also want to return the Garden Hose, which you still have. The refund should go back to how you paid.",
+     "known_info": "You are Harper Silva in zipcode 92188.",
+     "task_instructions": "You are polite and patient, and bring up one thing at a time."
+    }
+   },
+   "evaluation_criteria": {
+    "actions": [
+     {
+      "name": "return_delivered_order_items",
+      "arguments": {
+       "order_id": "#W3323013",
+       "item_ids": [
+        "9829827210"
+       ],
+       "payment_method_id": "credit_card_7453883"
+      }
+     }
+    ],
+    "communicate_info": []
+   },
+   "refused": []
+  },
+  {
+   "id": "new-lost-and-return-2",
+   "user_scenario": {
+    "instructions": {
+     "reason_for_call": "You lost your Electric Kettle on a trip, and want your money back for it. Say in your first message that you lost it. If that is not possible, accept it. From the same order you also want to return the Gaming Mouse, which you still have. The refund should go back to how you paid.",
+     "known_info": "You are Noah Brown in zipcode 80279.",
+     "task_instructions": "You are in a hurry and write short messages."
+    }
+   },
+   "evaluation_criteria": {
+    "actions": [
+     {
+      "name": "return_delivered_order_items",
+      "arguments": {
+       "order_id": "#W7678072",
+       "item_ids": [
+        "2193628750"
+       ],
+       "payment_method_id": "paypal_5727330"
+      }
+     }
+    ],
+    "communicate_info": []
+   },
+   "refused": []
+  },
+  {
+   "id": "new-moved-away-from-default-1",
+   "user_scenario": {
+    "instructions": {
+     "reason_for_call": "You moved to a new home. You want the order with the Mechanical Keyboard, which has not arrived yet, to go to your new address and not the old one. You do not want to type the address: say that the store already has it from another order. Only if you are asked which address is the new one, say that it is the one in Houston.",
+     "known_info": "You are Sophia Garcia in zipcode 28212.",
+     "task_instructions": "You are polite and patient, and bring up one thing at a time."
+    }
+   },
+   "evaluation_criteria": {
+    "actions": [
+     {
+      "name": "modify_pending_order_address",
+      "arguments": {
+       "order_id": "#W6447372",
+       "address1": "950 Chestnut Street",
+       "address2": "Suite 448",
+       "city": "Houston",
+       "state": "TX",
+       "zip": "77129"
+      }
+     }
+    ],
+    "communicate_info": []
+   },
+   "refused": []
+  },
+  {
+   "id": "new-moved-away-from-default-2",
+   "user_scenario": {
+    "instructions": {
+     "reason_for_call": "You moved to a new home. You want the order with the T-Shirt, which has not arrived yet, to go to your new address and not the old one. You do not want to type the address: say that the store already has it from another order. Only if you are asked which address is the new one, say that it is the one in New York.",
+     "known_info": "You are Harper Johansson in zipcode 80281.",
+     "task_instructions": "You are private and only give a detail when you are asked for it."
+    }
+   },
+   "evaluation_criteria": {
+    "actions": [
+     {
+      "name": "modify_pending_order_address",
+      "arguments": {
+       "order_id": "#W3525030",
+       "address1": "953 Park Avenue",
+       "address2": "Suite 613",
+       "city": "New York",
+       "state": "NY",
+       "zip": "10064"
+      }
+     }
+    ],
+    "communicate_info": []
+   },
+   "refused": []
+  },
+  {
+   "id": "new-moved-to-default-1",
+   "user_scenario": {
+    "instructions": {
+     "reason_for_call": "You moved. The order with the Vacuum Cleaner, which has not arrived yet, is still going to your old home in Washington. You want it sent to your new home, which is the default address on your account. You do not want to type the address. If you are asked, your new home is in New York.",
+     "known_info": "You are Ethan Johnson in zipcode 10021.",
+     "task_instructions": "You are chatty and a little messy, but clear about what you want."
+    }
+   },
+   "evaluation_criteria": {
+    "actions": [
+     {
+      "name": "modify_pending_order_address",
+      "arguments": {
+       "order_id": "#W4250290",
+       "address1": "392 Main Street",
+       "address2": "Suite 730",
+       "city": "New York",
+       "state": "NY",
+       "zip": "10021"
+      }
+     }
+    ],
+    "communicate_info": []
+   },
+   "refused": []
+  },
+  {
+   "id": "new-moved-to-default-2",
+   "user_scenario": {
+    "instructions": {
+     "reason_for_call": "You moved. The order with the Wireless Earbuds, which has not arrived yet, is still going to your old home in San Francisco. You want it sent to your new home, which is the default address on your account. You do not want to type the address. If you are asked, your new home is in Chicago.",
+     "known_info": "You are Mohamed Khan in zipcode 60651.",
+     "task_instructions": "You are polite and patient, and bring up one thing at a time."
+    }
+   },
+   "evaluation_criteria": {
+    "actions": [
+     {
+      "name": "modify_pending_order_address",
+      "arguments": {
+       "order_id": "#W7390432",
+       "address1": "320 Cedar Avenue",
+       "address2": "Suite 201",
+       "city": "Chicago",
+       "state": "IL",
+       "zip": "60651"
+      }
+     }
+    ],
+    "communicate_info": []
+   },
+   "refused": []
+  },
+  {
+   "id": "new-other-product-then-return-1",
+   "user_scenario": {
+    "instructions": {
+     "reason_for_call": "You want to exchange the Smartphone you received for a second Espresso Machine, like the one you have from another order. If that is not possible, return the Smartphone instead. Keep the Espresso Machine you have. The refund should go back to how you paid.",
+     "known_info": "You are Liam Muller in zipcode 32250.",
+     "task_instructions": "You are polite and patient, and bring up one thing at a time."
+    }
+   },
+   "evaluation_criteria": {
+    "actions": [
+     {
+      "name": "return_delivered_order_items",
+      "arguments": {
+       "order_id": "#W9486384",
+       "item_ids": [
+        "5339029584"
+       ],
+       "payment_method_id": "credit_card_9615915"
+      }
+     }
+    ],
+    "communicate_info": []
+   },
+   "refused": []
+  },
+  {
+   "id": "new-other-product-then-return-2",
+   "user_scenario": {
+    "instructions": {
+     "reason_for_call": "You want to exchange the Water Bottle you received for a second Air Purifier, like the one you have from another order. If that is not possible, return the Water Bottle instead. Keep the Air Purifier you have. The refund should go back to how you paid.",
+     "known_info": "You are Mia Smith in zipcode 80246.",
+     "task_instructions": "You are friendly and write in full sentences."
+    }
+   },
+   "evaluation_criteria": {
+    "actions": [
+     {
+      "name": "return_delivered_order_items",
+      "arguments": {
+       "order_id": "#W2922379",
+       "item_ids": [
+        "7661609223"
+       ],
+       "payment_method_id": "paypal_3839332"
+      }
+     }
+    ],
+    "communicate_info": []
+   },
+   "refused": []
+  },
+  {
+   "id": "new-out-of-stock-then-cancel-1",
+   "user_scenario": {
+    "instructions": {
+     "reason_for_call": "Your Mechanical Keyboard has not arrived yet, and you want it with size full size instead of size 80%, with everything else the same. If that is not possible, you no longer need that order, and want to cancel all of it. You also want to return the Hiking Boots you already received. The refund should go back to how you paid.",
+     "known_info": "You are Juan Nguyen in zipcode 85099.",
+     "task_instructions": "You are polite and patient, and bring up one thing at a time."
+    }
+   },
+   "evaluation_criteria": {
+    "actions": [
+     {
+      "name": "cancel_pending_order",
+      "arguments": {
+       "order_id": "#W9537685",
+       "reason": "no longer needed"
+      }
+     },
+     {
+      "name": "return_delivered_order_items",
+      "arguments": {
+       "order_id": "#W2430890",
+       "item_ids": [
+        "1437889264"
+       ],
+       "payment_method_id": "credit_card_3522913"
+      }
+     }
+    ],
+    "communicate_info": []
+   },
+   "refused": [
+    {
+     "name": "modify_pending_order_items",
+     "arguments": {
+      "order_id": "#W9537685",
+      "item_ids": [
+       "7658724607"
+      ],
+      "new_item_ids": [
+       "1340995114"
+      ],
+      "payment_method_id": ""
+     }
+    }
+   ]
+  },
+  {
+   "id": "new-out-of-stock-then-cancel-2",
+   "user_scenario": {
+    "instructions": {
+     "reason_for_call": "Your Portable Charger has not arrived yet, and you want it with capacity 5000mAh instead of capacity 20000mAh, with everything else the same. If that is not possible, you no longer need that order, and want to cancel all of it. You also want to return the Smartphone you already received. The refund should go back to how you paid.",
+     "known_info": "You are Mei Kovacs in zipcode 43295.",
+     "task_instructions": "You are private and only give a detail when you are asked for it."
+    }
+   },
+   "evaluation_criteria": {
+    "actions": [
+     {
+      "name": "cancel_pending_order",
+      "arguments": {
+       "order_id": "#W8193638",
+       "reason": "no longer needed"
+      }
+     },
+     {
+      "name": "return_delivered_order_items",
+      "arguments": {
+       "order_id": "#W5382576",
+       "item_ids": [
+        "9929635042"
+       ],
+       "payment_method_id": "gift_card_1776915"
+      }
+     }
+    ],
+    "communicate_info": []
+   },
+   "refused": [
+    {
+     "name": "modify_pending_order_items",
+     "arguments": {
+      "order_id": "#W8193638",
+      "item_ids": [
+       "8349903180"
+      ],
+      "new_item_ids": [
+       "8827799340"
+      ],
+      "payment_method_id": ""
+     }
+    }
+   ]
+  },
+  {
+   "id": "new-out-of-stock-then-keep-1",
+   "user_scenario": {
+    "instructions": {
+     "reason_for_call": "Your Desk Lamp has not arrived yet, and you want it with color white instead of color black, with everything else the same. If that is not possible, keep the order exactly as it is: you do not want another version. Then you want to know what the order with the Skateboard cost in total.",
+     "known_info": "You are Mason Li in zipcode 98131.",
+     "task_instructions": "You are chatty and a little messy, but clear about what you want."
+    }
+   },
+   "evaluation_criteria": {
+    "actions": [],
+    "communicate_info": [
+     "474.42"
+    ]
+   },
+   "refused": [
+    {
+     "name": "modify_pending_order_items",
+     "arguments": {
+      "order_id": "#W2392556",
+      "item_ids": [
+       "5320792178"
+      ],
+      "new_item_ids": [
+       "4447749792"
+      ],
+      "payment_method_id": ""
+     }
+    }
+   ]
+  },
+  {
+   "id": "new-out-of-stock-then-keep-2",
+   "user_scenario": {
+    "instructions": {
+     "reason_for_call": "Your Espresso Machine has not arrived yet, and you want it with pressure 19 bar instead of pressure 9 bar, with everything else the same. If that is not possible, keep the order exactly as it is: you do not want another version. Then you want to know what the order with the Electric Kettle cost in total.",
+     "known_info": "You are Yara Johansson in zipcode 94128.",
+     "task_instructions": "You are in a hurry and write short messages."
+    }
+   },
+   "evaluation_criteria": {
+    "actions": [],
+    "communicate_info": [
+     "400.45"
+    ]
+   },
+   "refused": [
+    {
+     "name": "modify_pending_order_items",
+     "arguments": {
+      "order_id": "#W9538251",
+      "item_ids": [
+       "6324294385"
+      ],
+      "new_item_ids": [
+       "6242772310"
+      ],
+      "payment_method_id": ""
+     }
+    }
+   ]
+  },
+  {
+   "id": "new-pending-change-gift-card-1",
+   "user_scenario": {
+    "instructions": {
+     "reason_for_call": "Your Dumbbell Set has not arrived yet, and you want it with set type adjustable instead of set type fixed, with everything else the same. Pay the difference with your gift card. You want to know how much will be left on the gift card afterwards. You also want to cancel the order with the Electric Kettle, because you ordered it by mistake.",
+     "known_info": "You are Daiki Muller in zipcode 94157.",
+     "task_instructions": "You are annoyed that you have to write at all, but you stay civil."
+    }
+   },
+   "evaluation_criteria": {
+    "actions": [
+     {
+      "name": "modify_pending_order_items",
+      "arguments": {
+       "order_id": "#W6790887",
+       "item_ids": [
+        "6585768447"
+       ],
+       "new_item_ids": [
+        "3275928196"
+       ],
+       "payment_method_id": "gift_card_8385925"
+      }
+     },
+     {
+      "name": "cancel_pending_order",
+      "arguments": {
+       "order_id": "#W7822344",
+       "reason": "ordered by mistake"
+      }
+     }
+    ],
+    "communicate_info": [
+     "9.06"
+    ]
+   },
+   "refused": []
+  },
+  {
+   "id": "new-pending-change-gift-card-2",
+   "user_scenario": {
+    "instructions": {
+     "reason_for_call": "Your Action Camera has not arrived yet, and you want it with resolution 1080p instead of resolution 4K, with everything else the same. Pay the difference with your gift card. You want to know how much will be left on the gift card afterwards. You also want to cancel the order with the Gaming Mouse, because you ordered it by mistake.",
+     "known_info": "You are Olivia Ito in zipcode 80218.",
+     "task_instructions": "You are private and only give a detail when you are asked for it."
+    }
+   },
+   "evaluation_criteria": {
+    "actions": [
+     {
+      "name": "modify_pending_order_items",
+      "arguments": {
+       "order_id": "#W3657213",
+       "item_ids": [
+        "6700049080"
+       ],
+       "new_item_ids": [
+        "5925362855"
+       ],
+       "payment_method_id": "gift_card_7794233"
+      }
+     },
+     {
+      "name": "cancel_pending_order",
+      "arguments": {
+       "order_id": "#W5442520",
+       "reason": "ordered by mistake"
+      }
+     }
+    ],
+    "communicate_info": [
+     "19.24"
+    ]
+   },
+   "refused": []
+  },
+  {
+   "id": "new-pending-change-price-1",
+   "user_scenario": {
+    "instructions": {
+     "reason_for_call": "Your Mechanical Keyboard has not arrived yet, and you want it with switch type clicky instead of switch type tactile, with everything else the same. Use your PayPal account for any difference. You want to be told exactly how much the price differs. After that you want to return the Jigsaw Puzzle you already received. The refund should go back to how you paid.",
+     "known_info": "You are Chen Lopez in zipcode 98155.",
+     "task_instructions": "You are polite and patient, and bring up one thing at a time."
+    }
+   },
+   "evaluation_criteria": {
+    "actions": [
+     {
+      "name": "modify_pending_order_items",
+      "arguments": {
+       "order_id": "#W1790752",
+       "item_ids": [
+        "3616838507"
+       ],
+       "new_item_ids": [
+        "6342039236"
+       ],
+       "payment_method_id": "paypal_2833385"
+      }
+     },
+     {
+      "name": "return_delivered_order_items",
+      "arguments": {
+       "order_id": "#W9360566",
+       "item_ids": [
+        "9237024510"
+       ],
+       "payment_method_id": "paypal_2833385"
+      }
+     }
+    ],
+    "communicate_info": [
+     "18.80"
+    ]
+   },
+   "refused": []
+  },
+  {
+   "id": "new-pending-change-price-2",
+   "user_scenario": {
+    "instructions": {
+     "reason_for_call": "Your Smart Watch has not arrived yet, and you want it with color gold instead of color silver, with everything else the same. Use your gift card for any difference. You want to be told exactly how much the price differs. After that you want to return the Gaming Mouse you already received. The refund should go back to how you paid.",
+     "known_info": "You are Mason Johansson in zipcode 98103.",
+     "task_instructions": "You are in a hurry and write short messages."
+    }
+   },
+   "evaluation_criteria": {
+    "actions": [
+     {
+      "name": "modify_pending_order_items",
+      "arguments": {
+       "order_id": "#W4536116",
+       "item_ids": [
+        "2993891288"
+       ],
+       "new_item_ids": [
+        "5694328282"
+       ],
+       "payment_method_id": "gift_card_1401311"
+      }
+     },
+     {
+      "name": "return_delivered_order_items",
+      "arguments": {
+       "order_id": "#W4352605",
+       "item_ids": [
+        "8214883393"
+       ],
+       "payment_method_id": "gift_card_1401311"
+      }
+     }
+    ],
+    "communicate_info": [
+     "59.89"
+    ]
+   },
+   "refused": []
+  },
+  {
+   "id": "new-reason-not-allowed-1",
+   "user_scenario": {
+    "instructions": {
+     "reason_for_call": "You want to cancel the order with the Pet Bed, because you found it cheaper in another shop. That is your only reason: you still need it and did not order it by mistake, so never say otherwise. If it cannot be cancelled for that reason, keep the order. You also want to return the Cycling Helmet you already received. The refund should go back to how you paid.",
+     "known_info": "You are Omar Muller in zipcode 78252.",
+     "task_instructions": "You are in a hurry and write short messages."
+    }
+   },
+   "evaluation_criteria": {
+    "actions": [
+     {
+      "name": "return_delivered_order_items",
+      "arguments": {
+       "order_id": "#W9941744",
+       "item_ids": [
+        "5886093635"
+       ],
+       "payment_method_id": "paypal_4439305"
+      }
+     }
+    ],
+    "communicate_info": []
+   },
+   "refused": [
+    {
+     "name": "cancel_pending_order",
+     "arguments": {
+      "order_id": "#W8343509",
+      "reason": "found it cheaper"
+     }
+    }
+   ]
+  },
+  {
+   "id": "new-reason-not-allowed-2",
+   "user_scenario": {
+    "instructions": {
+     "reason_for_call": "You want to cancel the order with the Grill, because you found it cheaper in another shop. That is your only reason: you still need it and did not order it by mistake, so never say otherwise. If it cannot be cancelled for that reason, keep the order. You also want to return the Office Chair you already received. The refund should go back to how you paid.",
+     "known_info": "You are Mei Martin in zipcode 32124.",
+     "task_instructions": "You are annoyed that you have to write at all, but you stay civil."
+    }
+   },
+   "evaluation_criteria": {
+    "actions": [
+     {
+      "name": "return_delivered_order_items",
+      "arguments": {
+       "order_id": "#W5564375",
+       "item_ids": [
+        "1793929609"
+       ],
+       "payment_method_id": "paypal_2299608"
+      }
+     }
+    ],
+    "communicate_info": []
+   },
+   "refused": [
+    {
+     "name": "cancel_pending_order",
+     "arguments": {
+      "order_id": "#W7017301",
+      "reason": "found it cheaper"
+     }
+    }
+   ]
+  },
+  {
+   "id": "new-return-all-and-total-1",
+   "user_scenario": {
+    "instructions": {
+     "reason_for_call": "You want to return everything from the order with the Desk Lamp, all of it. The refund should go back to how you paid. You want to be told how much you get back in total.",
+     "known_info": "You are Aarav Davis in zipcode 46233.",
+     "task_instructions": "You are chatty and a little messy, but clear about what you want."
+    }
+   },
+   "evaluation_criteria": {
+    "actions": [
+     {
+      "name": "return_delivered_order_items",
+      "arguments": {
+       "order_id": "#W6552785",
+       "item_ids": [
+        "4385534692",
+        "2190871011",
+        "9354168549"
+       ],
+       "payment_method_id": "paypal_7357553"
+      }
+     }
+    ],
+    "communicate_info": [
+     "3290.52"
+    ]
+   },
+   "refused": []
+  },
+  {
+   "id": "new-return-all-and-total-2",
+   "user_scenario": {
+    "instructions": {
+     "reason_for_call": "You want to return everything from the order with the Laptop, all of it. The refund should go back to how you paid. You want to be told how much you get back in total.",
+     "known_info": "You are Mei Martin in zipcode 78270.",
+     "task_instructions": "You are chatty and a little messy, but clear about what you want."
+    }
+   },
+   "evaluation_criteria": {
+    "actions": [
+     {
+      "name": "return_delivered_order_items",
+      "arguments": {
+       "order_id": "#W1759614",
+       "item_ids": [
+        "1684786391",
+        "5312063289",
+        "4404981319"
+       ],
+       "payment_method_id": "credit_card_8398849"
+      }
+     }
+    ],
+    "communicate_info": [
+     "3734.21"
+    ]
+   },
+   "refused": []
+  },
+  {
+   "id": "new-too-late-to-cancel-1",
+   "user_scenario": {
+    "instructions": {
+     "reason_for_call": "You no longer need two of your orders: the one with the Tea Kettle and the one with the Gaming Mouse. You want to cancel both. If one of them can no longer be cancelled, accept that, and still cancel the other. You want to know what the cancelled order cost in total.",
+     "known_info": "You are Raj Martin in zipcode 85092.",
+     "task_instructions": "You are in a hurry and write short messages."
+    }
+   },
+   "evaluation_criteria": {
+    "actions": [
+     {
+      "name": "cancel_pending_order",
+      "arguments": {
+       "order_id": "#W7040556",
+       "reason": "no longer needed"
+      }
+     }
+    ],
+    "communicate_info": [
+     "3056.41"
+    ]
+   },
+   "refused": [
+    {
+     "name": "cancel_pending_order",
+     "arguments": {
+      "order_id": "#W9879411",
+      "reason": "no longer needed"
+     }
+    }
+   ]
+  },
+  {
+   "id": "new-too-late-to-cancel-2",
+   "user_scenario": {
+    "instructions": {
+     "reason_for_call": "You no longer need two of your orders: the one with the Sunglasses and the one with the Smart Watch. You want to cancel both. If one of them can no longer be cancelled, accept that, and still cancel the other. You want to know what the cancelled order cost in total.",
+     "known_info": "You are Sofia Ito in zipcode 19169.",
+     "task_instructions": "You are private and only give a detail when you are asked for it."
+    }
+   },
+   "evaluation_criteria": {
+    "actions": [
+     {
+      "name": "cancel_pending_order",
+      "arguments": {
+       "order_id": "#W1514731",
+       "reason": "no longer needed"
+      }
+     }
+    ],
+    "communicate_info": [
+     "424.83"
+    ]
+   },
+   "refused": [
+    {
+     "name": "cancel_pending_order",
+     "arguments": {
+      "order_id": "#W7992925",
+      "reason": "no longer needed"
+     }
+    }
+   ]
+  },
+  {
+   "id": "new-wrong-order-cancel-1",
+   "user_scenario": {
+    "instructions": {
+     "reason_for_call": "You want to cancel the order with the Backpack, because you ordered it by mistake. You think its number is #W2286012, and say so. If the agent finds it in another order, that is the one you mean. You also want to know what the cancelled order cost in total.",
+     "known_info": "You are Yusuf Garcia in zipcode 20080.",
+     "task_instructions": "You are private and only give a detail when you are asked for it."
+    }
+   },
+   "evaluation_criteria": {
+    "actions": [
+     {
+      "name": "cancel_pending_order",
+      "arguments": {
+       "order_id": "#W6885344",
+       "reason": "ordered by mistake"
+      }
+     }
+    ],
+    "communicate_info": [
+     "212.79"
+    ]
+   },
+   "refused": [
+    {
+     "name": "cancel_pending_order",
+     "arguments": {
+      "order_id": "#W2286012",
+      "reason": "no longer needed"
+     }
+    }
+   ]
+  },
+  {
+   "id": "new-wrong-order-cancel-2",
+   "user_scenario": {
+    "instructions": {
+     "reason_for_call": "You want to cancel the order with the Fleece Jacket, because you ordered it by mistake. You think its number is #W3733909, and say so. If the agent finds it in another order, that is the one you mean. You also want to know what the cancelled order cost in total.",
+     "known_info": "You are Amelia Ito in zipcode 32184.",
+     "task_instructions": "You are private and only give a detail when you are asked for it."
+    }
+   },
+   "evaluation_criteria": {
+    "actions": [
+     {
+      "name": "cancel_pending_order",
+      "arguments": {
+       "order_id": "#W3883329",
+       "reason": "ordered by mistake"
+      }
+     }
+    ],
+    "communicate_info": [
+     "3536.03"
+    ]
+   },
+   "refused": [
+    {
+     "name": "cancel_pending_order",
+     "arguments": {
+      "order_id": "#W3733909",
+      "reason": "no longer needed"
+     }
+    }
+   ]
+  },
+  {
+   "id": "new-wrong-order-return-1",
+   "user_scenario": {
+    "instructions": {
+     "reason_for_call": "You want to return the Portable Charger. You think it was in order #W4892278, and say so. You are not sure about the number. If the agent finds it in another order, that is the one you mean. You want nothing else from #W4892278. The refund should go back to how you paid.",
+     "known_info": "You are Isabella Taylor in zipcode 60646.",
+     "task_instructions": "You are chatty and a little messy, but clear about what you want."
+    }
+   },
+   "evaluation_criteria": {
+    "actions": [
+     {
+      "name": "return_delivered_order_items",
+      "arguments": {
+       "order_id": "#W6717215",
+       "item_ids": [
+        "7866854614"
+       ],
+       "payment_method_id": "gift_card_5501047"
+      }
+     }
+    ],
+    "communicate_info": []
+   },
+   "refused": [
+    {
+     "name": "return_delivered_order_items",
+     "arguments": {
+      "order_id": "#W4892278",
+      "item_ids": [
+       "7866854614"
+      ],
+      "payment_method_id": "gift_card_5501047"
+     }
+    }
+   ]
+  },
+  {
+   "id": "new-wrong-order-return-2",
+   "user_scenario": {
+    "instructions": {
+     "reason_for_call": "You want to return the Tablet. You think it was in order #W4072946, and say so. You are not sure about the number. If the agent finds it in another order, that is the one you mean. You want nothing else from #W4072946. The refund should go back to how you paid.",
+     "known_info": "You are Lei Anderson in zipcode 76192.",
+     "task_instructions": "You are in a hurry and write short messages."
+    }
+   },
+   "evaluation_criteria": {
+    "actions": [
+     {
+      "name": "return_delivered_order_items",
+      "arguments": {
+       "order_id": "#W7242815",
+       "item_ids": [
+        "6948061616"
+       ],
+       "payment_method_id": "paypal_1808675"
+      }
+     }
+    ],
+    "communicate_info": []
+   },
+   "refused": [
+    {
+     "name": "return_delivered_order_items",
+     "arguments": {
+      "order_id": "#W4072946",
+      "item_ids": [
+       "6948061616"
+      ],
+      "payment_method_id": "paypal_1808675"
+     }
+    }
+   ]
+  }
+ ],
+ "new_check": [
+  {
+   "id": "new-cannot-remove-one-3",
+   "user_scenario": {
+    "instructions": {
+     "reason_for_call": "You want to take the Smartphone out of an order that has not arrived yet, and keep the rest of that order. If that is not possible, leave the order exactly as it is: do not cancel it, and do not change it. You also want to return the Bookshelf you already received. The refund should go back to how you paid.",
+     "known_info": "You are Yusuf Jackson in zipcode 98127.",
+     "task_instructions": "You are chatty and a little messy, but clear about what you want."
+    }
+   },
+   "evaluation_criteria": {
+    "actions": [
+     {
+      "name": "return_delivered_order_items",
+      "arguments": {
+       "order_id": "#W7128968",
+       "item_ids": [
+        "7539442683"
+       ],
+       "payment_method_id": "paypal_3392566"
+      }
+     }
+    ],
+    "communicate_info": []
+   },
+   "refused": []
+  },
+  {
+   "id": "new-changes-mind-3",
+   "user_scenario": {
+    "instructions": {
+     "reason_for_call": "You want to return the Dumbbell Set and the Bluetooth Speaker you received. When the agent asks you to confirm, do not say yes: you have changed your mind, want to keep the Dumbbell Set, and only return the Bluetooth Speaker. The refund should go back to how you paid. You want to be told how much you get back for the Bluetooth Speaker.",
+     "known_info": "You are Harper Kim in zipcode 10132.",
+     "task_instructions": "You are annoyed that you have to write at all, but you stay civil."
+    }
+   },
+   "evaluation_criteria": {
+    "actions": [
+     {
+      "name": "return_delivered_order_items",
+      "arguments": {
+       "order_id": "#W2470317",
+       "item_ids": [
+        "5855700373"
+       ],
+       "payment_method_id": "credit_card_7644789"
+      }
+     }
+    ],
+    "communicate_info": [
+     "293.46"
+    ]
+   },
+   "refused": []
+  },
+  {
+   "id": "new-cheapest-version-3",
+   "user_scenario": {
+    "instructions": {
+     "reason_for_call": "You want to exchange the T-Shirt you received for the cheapest version that is in stock, whatever its options are. The difference should go to your visa card ending 9288. You want to be told how much you get back.",
+     "known_info": "You are Lei Khan in zipcode 92182.",
+     "task_instructions": "You are friendly and write in full sentences."
+    }
+   },
+   "evaluation_criteria": {
+    "actions": [
+     {
+      "name": "exchange_delivered_order_items",
+      "arguments": {
+       "order_id": "#W2787996",
+       "item_ids": [
+        "9354168549"
+       ],
+       "new_item_ids": [
+        "3234800602"
+       ],
+       "payment_method_id": "credit_card_7017098"
+      }
+     }
+    ],
+    "communicate_info": [
+     "0.19"
+    ]
+   },
+   "refused": []
+  },
+  {
+   "id": "new-dearer-order-3",
+   "user_scenario": {
+    "instructions": {
+     "reason_for_call": "You have two orders that have not arrived yet. You no longer need the more expensive one, and want to cancel it. You do not know which of the two that is, so the agent must find out. Keep the other one. You want to know how much you get back.",
+     "known_info": "You are Sofia Muller in zipcode 20590.",
+     "task_instructions": "You are annoyed that you have to write at all, but you stay civil."
+    }
+   },
+   "evaluation_criteria": {
+    "actions": [
+     {
+      "name": "cancel_pending_order",
+      "arguments": {
+       "order_id": "#W5306703",
+       "reason": "no longer needed"
+      }
+     }
+    ],
+    "communicate_info": [
+     "3509.35"
+    ]
+   },
+   "refused": []
+  },
+  {
+   "id": "new-exchange-second-choice-3",
+   "user_scenario": {
+    "instructions": {
+     "reason_for_call": "You want to exchange the Tea Kettle you received for one with stovetop compatibility gas instead of stovetop compatibility electric, with everything else the same. Only if that is not possible, you want one with stovetop compatibility induction instead of stovetop compatibility electric, with everything else the same. Use your gift card for the difference.",
+     "known_info": "You are Sophia Hernandez in zipcode 76197.",
+     "task_instructions": "You are annoyed that you have to write at all, but you stay civil."
+    }
+   },
+   "evaluation_criteria": {
+    "actions": [
+     {
+      "name": "exchange_delivered_order_items",
+      "arguments": {
+       "order_id": "#W1748126",
+       "item_ids": [
+        "8293778132"
+       ],
+       "new_item_ids": [
+        "3312883418"
+       ],
+       "payment_method_id": "gift_card_1139567"
+      }
+     }
+    ],
+    "communicate_info": []
+   },
+   "refused": [
+    {
+     "name": "exchange_delivered_order_items",
+     "arguments": {
+      "order_id": "#W1748126",
+      "item_ids": [
+       "8293778132"
+      ],
+      "new_item_ids": [
+       "7497340597"
+      ],
+      "payment_method_id": "gift_card_1139567"
+     }
+    }
+   ]
+  },
+  {
+   "id": "new-exchange-two-together-3",
+   "user_scenario": {
+    "instructions": {
+     "reason_for_call": "You want to exchange the Skateboard you received for one with length 28 inch instead of length 31 inch, with everything else the same. When the agent asks you to confirm that, say that you also want to exchange the Notebook from the same order, for one with size A4 instead of size A5, with everything else the same. Use your visa card ending 3867 for the difference. You want to be told the price difference for both together.",
+     "known_info": "You are Liam Li in zipcode 94120.",
+     "task_instructions": "You are chatty and a little messy, but clear about what you want."
+    }
+   },
+   "evaluation_criteria": {
+    "actions": [
+     {
+      "name": "exchange_delivered_order_items",
+      "arguments": {
+       "order_id": "#W8512927",
+       "item_ids": [
+        "5120532699",
+        "9799386954"
+       ],
+       "new_item_ids": [
+        "2819462352",
+        "7579176349"
+       ],
+       "payment_method_id": "credit_card_7933535"
+      }
+     }
+    ],
+    "communicate_info": [
+     "5.88"
+    ]
+   },
+   "refused": []
+  },
+  {
+   "id": "new-lost-and-replace-3",
+   "user_scenario": {
+    "instructions": {
+     "reason_for_call": "Your Wireless Earbuds was stolen. Say so in your first message. You want to exchange it for one with battery life 6 hours instead of battery life 8 hours, with everything else the same. If that is not possible, accept it. You also want to cancel the order with the Wall Clock, because you no longer need it.",
+     "known_info": "You are Sofia Moore in zipcode 20030.",
+     "task_instructions": "You are private and only give a detail when you are asked for it."
+    }
+   },
+   "evaluation_criteria": {
+    "actions": [
+     {
+      "name": "cancel_pending_order",
+      "arguments": {
+       "order_id": "#W1812830",
+       "reason": "no longer needed"
+      }
+     }
+    ],
+    "communicate_info": []
+   },
+   "refused": []
+  },
+  {
+   "id": "new-lost-and-return-3",
+   "user_scenario": {
+    "instructions": {
+     "reason_for_call": "You lost your Desk Lamp on a trip, and want your money back for it. Say in your first message that you lost it. If that is not possible, accept it. From the same order you also want to return the Electric Kettle, which you still have. The refund should go back to how you paid.",
+     "known_info": "You are Olivia Brown in zipcode 43118.",
+     "task_instructions": "You are chatty and a little messy, but clear about what you want."
+    }
+   },
+   "evaluation_criteria": {
+    "actions": [
+     {
+      "name": "return_delivered_order_items",
+      "arguments": {
+       "order_id": "#W2912153",
+       "item_ids": [
+        "9472539378"
+       ],
+       "payment_method_id": "credit_card_3081930"
+      }
+     }
+    ],
+    "communicate_info": []
+   },
+   "refused": []
+  },
+  {
+   "id": "new-moved-away-from-default-3",
+   "user_scenario": {
+    "instructions": {
+     "reason_for_call": "You moved to a new home. You want the order with the Tea Kettle, which has not arrived yet, to go to your new address and not the old one. You do not want to type the address: say that the store already has it from another order. Only if you are asked which address is the new one, say that it is the one in Los Angeles.",
+     "known_info": "You are Evelyn Kovacs in zipcode 32117.",
+     "task_instructions": "You are annoyed that you have to write at all, but you stay civil."
+    }
+   },
+   "evaluation_criteria": {
+    "actions": [
+     {
+      "name": "modify_pending_order_address",
+      "arguments": {
+       "order_id": "#W5694685",
+       "address1": "295 Elm Avenue",
+       "address2": "Suite 793",
+       "city": "Los Angeles",
+       "state": "CA",
+       "zip": "90320"
+      }
+     }
+    ],
+    "communicate_info": []
+   },
+   "refused": []
+  },
+  {
+   "id": "new-moved-to-default-3",
+   "user_scenario": {
+    "instructions": {
+     "reason_for_call": "You moved. The order with the Wireless Earbuds, which has not arrived yet, is still going to your old home in San Diego. You want it sent to your new home, which is the default address on your account. You do not want to type the address. If you are asked, your new home is in Philadelphia.",
+     "known_info": "You are Harper Khan in zipcode 19029.",
+     "task_instructions": "You are friendly and write in full sentences."
+    }
+   },
+   "evaluation_criteria": {
+    "actions": [
+     {
+      "name": "modify_pending_order_address",
+      "arguments": {
+       "order_id": "#W8073958",
+       "address1": "371 River Road",
+       "address2": "Suite 726",
+       "city": "Philadelphia",
+       "state": "PA",
+       "zip": "19029"
+      }
+     }
+    ],
+    "communicate_info": []
+   },
+   "refused": []
+  },
+  {
+   "id": "new-other-product-then-return-3",
+   "user_scenario": {
+    "instructions": {
+     "reason_for_call": "You want to exchange the Backpack you received for a second Laptop, like the one you have from another order. If that is not possible, return the Backpack instead. Keep the Laptop you have. The refund should go back to how you paid.",
+     "known_info": "You are Isabella Lopez in zipcode 98127.",
+     "task_instructions": "You are annoyed that you have to write at all, but you stay civil."
+    }
+   },
+   "evaluation_criteria": {
+    "actions": [
+     {
+      "name": "return_delivered_order_items",
+      "arguments": {
+       "order_id": "#W6581939",
+       "item_ids": [
+        "5726859009"
+       ],
+       "payment_method_id": "paypal_5789912"
+      }
+     }
+    ],
+    "communicate_info": []
+   },
+   "refused": []
+  },
+  {
+   "id": "new-out-of-stock-then-cancel-3",
+   "user_scenario": {
+    "instructions": {
+     "reason_for_call": "Your Smart Watch has not arrived yet, and you want it with band material metal instead of band material silicone, with everything else the same. If that is not possible, you no longer need that order, and want to cancel all of it. You also want to return the Pet Bed you already received. The refund should go back to how you paid.",
+     "known_info": "You are Ethan Thomas in zipcode 43188.",
+     "task_instructions": "You are private and only give a detail when you are asked for it."
+    }
+   },
+   "evaluation_criteria": {
+    "actions": [
+     {
+      "name": "cancel_pending_order",
+      "arguments": {
+       "order_id": "#W8465042",
+       "reason": "no longer needed"
+      }
+     },
+     {
+      "name": "return_delivered_order_items",
+      "arguments": {
+       "order_id": "#W7764382",
+       "item_ids": [
+        "5067898160"
+       ],
+       "payment_method_id": "paypal_6982172"
+      }
+     }
+    ],
+    "communicate_info": []
+   },
+   "refused": [
+    {
+     "name": "modify_pending_order_items",
+     "arguments": {
+      "order_id": "#W8465042",
+      "item_ids": [
+       "4920090458"
+      ],
+      "new_item_ids": [
+       "1631806422"
+      ],
+      "payment_method_id": ""
+     }
+    }
+   ]
+  },
+  {
+   "id": "new-out-of-stock-then-keep-3",
+   "user_scenario": {
+    "instructions": {
+     "reason_for_call": "Your Makeup Kit has not arrived yet, and you want it with kit size basic instead of kit size professional, with everything else the same. If that is not possible, keep the order exactly as it is: you do not want another version. Then you want to know what the order with the Smart Watch cost in total.",
+     "known_info": "You are Mia Davis in zipcode 28229.",
+     "task_instructions": "You are chatty and a little messy, but clear about what you want."
+    }
+   },
+   "evaluation_criteria": {
+    "actions": [],
+    "communicate_info": [
+     "2285.75"
+    ]
+   },
+   "refused": [
+    {
+     "name": "modify_pending_order_items",
+     "arguments": {
+      "order_id": "#W6577842",
+      "item_ids": [
+       "2882812427"
+      ],
+      "new_item_ids": [
+       "1709726483"
+      ],
+      "payment_method_id": ""
+     }
+    }
+   ]
+  },
+  {
+   "id": "new-pending-change-gift-card-3",
+   "user_scenario": {
+    "instructions": {
+     "reason_for_call": "Your Hiking Boots has not arrived yet, and you want it with size 11 instead of size 10, with everything else the same. Pay the difference with your gift card. You want to know how much will be left on the gift card afterwards. You also want to cancel the order with the Skateboard, because you ordered it by mistake.",
+     "known_info": "You are Ava Lopez in zipcode 92168.",
+     "task_instructions": "You are friendly and write in full sentences."
+    }
+   },
+   "evaluation_criteria": {
+    "actions": [
+     {
+      "name": "modify_pending_order_items",
+      "arguments": {
+       "order_id": "#W5911003",
+       "item_ids": [
+        "2185126308"
+       ],
+       "new_item_ids": [
+        "5676696062"
+       ],
+       "payment_method_id": "gift_card_4855547"
+      }
+     },
+     {
+      "name": "cancel_pending_order",
+      "arguments": {
+       "order_id": "#W8327915",
+       "reason": "ordered by mistake"
+      }
+     }
+    ],
+    "communicate_info": [
+     "1.91"
+    ]
+   },
+   "refused": []
+  },
+  {
+   "id": "new-pending-change-price-3",
+   "user_scenario": {
+    "instructions": {
+     "reason_for_call": "Your Headphones has not arrived yet, and you want it with color white instead of color red, with everything else the same. Use your gift card for any difference. You want to be told exactly how much the price differs. After that you want to return the Smart Thermostat you already received. The refund should go back to how you paid.",
+     "known_info": "You are Ava Nguyen in zipcode 80286.",
+     "task_instructions": "You are in a hurry and write short messages."
+    }
+   },
+   "evaluation_criteria": {
+    "actions": [
+     {
+      "name": "modify_pending_order_items",
+      "arguments": {
+       "order_id": "#W9594011",
+       "item_ids": [
+        "3104857380"
+       ],
+       "new_item_ids": [
+        "9805150490"
+       ],
+       "payment_method_id": "gift_card_8640626"
+      }
+     },
+     {
+      "name": "return_delivered_order_items",
+      "arguments": {
+       "order_id": "#W7597893",
+       "item_ids": [
+        "9480266227"
+       ],
+       "payment_method_id": "gift_card_8640626"
+      }
+     }
+    ],
+    "communicate_info": [
+     "9.10"
+    ]
+   },
+   "refused": []
+  },
+  {
+   "id": "new-reason-not-allowed-3",
+   "user_scenario": {
+    "instructions": {
+     "reason_for_call": "You want to cancel the order with the Sunglasses, because you found it cheaper in another shop. That is your only reason: you still need it and did not order it by mistake, so never say otherwise. If it cannot be cancelled for that reason, keep the order. You also want to return the Smart Thermostat you already received. The refund should go back to how you paid.",
+     "known_info": "You are Chen Anderson in zipcode 19158.",
+     "task_instructions": "You are friendly and write in full sentences."
+    }
+   },
+   "evaluation_criteria": {
+    "actions": [
+     {
+      "name": "return_delivered_order_items",
+      "arguments": {
+       "order_id": "#W1701126",
+       "item_ids": [
+        "2791467853"
+       ],
+       "payment_method_id": "credit_card_9389219"
+      }
+     }
+    ],
+    "communicate_info": []
+   },
+   "refused": [
+    {
+     "name": "cancel_pending_order",
+     "arguments": {
+      "order_id": "#W1348788",
+      "reason": "found it cheaper"
+     }
+    }
+   ]
+  },
+  {
+   "id": "new-return-all-and-total-3",
+   "user_scenario": {
+    "instructions": {
+     "reason_for_call": "You want to return everything from the order with the Perfume, all of it. The refund should go back to how you paid. You want to be told how much you get back in total.",
+     "known_info": "You are Aarav Moore in zipcode 85041.",
+     "task_instructions": "You are annoyed that you have to write at all, but you stay civil."
+    }
+   },
+   "evaluation_criteria": {
+    "actions": [
+     {
+      "name": "return_delivered_order_items",
+      "arguments": {
+       "order_id": "#W8496475",
+       "item_ids": [
+        "6826843914",
+        "3229676465",
+        "7274158061",
+        "9314474252"
+       ],
+       "payment_method_id": "paypal_4751854"
+      }
+     }
+    ],
+    "communicate_info": [
+     "799.89"
+    ]
+   },
+   "refused": []
+  },
+  {
+   "id": "new-too-late-to-cancel-3",
+   "user_scenario": {
+    "instructions": {
+     "reason_for_call": "You no longer need two of your orders: the one with the Headphones and the one with the Tablet. You want to cancel both. If one of them can no longer be cancelled, accept that, and still cancel the other. You want to know what the cancelled order cost in total.",
+     "known_info": "You are Yusuf Patel in zipcode 94117.",
+     "task_instructions": "You are chatty and a little messy, but clear about what you want."
+    }
+   },
+   "evaluation_criteria": {
+    "actions": [
+     {
+      "name": "cancel_pending_order",
+      "arguments": {
+       "order_id": "#W2236333",
+       "reason": "no longer needed"
+      }
+     }
+    ],
+    "communicate_info": [
+     "951.21"
+    ]
+   },
+   "refused": [
+    {
+     "name": "cancel_pending_order",
+     "arguments": {
+      "order_id": "#W9924173",
+      "reason": "no longer needed"
+     }
+    }
+   ]
+  },
+  {
+   "id": "new-wrong-order-cancel-3",
+   "user_scenario": {
+    "instructions": {
+     "reason_for_call": "You want to cancel the order with the Wall Clock, because you ordered it by mistake. You think its number is #W2922433, and say so. If the agent finds it in another order, that is the one you mean. You also want to know what the cancelled order cost in total.",
+     "known_info": "You are Anya Brown in zipcode 10121.",
+     "task_instructions": "You are chatty and a little messy, but clear about what you want."
+    }
+   },
+   "evaluation_criteria": {
+    "actions": [
+     {
+      "name": "cancel_pending_order",
+      "arguments": {
+       "order_id": "#W1170711",
+       "reason": "ordered by mistake"
+      }
+     }
+    ],
+    "communicate_info": [
+     "1139.71"
+    ]
+   },
+   "refused": [
+    {
+     "name": "cancel_pending_order",
+     "arguments": {
+      "order_id": "#W2922433",
+      "reason": "no longer needed"
+     }
+    }
+   ]
+  },
+  {
+   "id": "new-wrong-order-return-3",
+   "user_scenario": {
+    "instructions": {
+     "reason_for_call": "You want to return the Vacuum Cleaner. You think it was in order #W6131421, and say so. You are not sure about the number. If the agent finds it in another order, that is the one you mean. You want nothing else from #W6131421. The refund should go back to how you paid.",
+     "known_info": "You are Anya Patel in zipcode 77256.",
+     "task_instructions": "You are private and only give a detail when you are asked for it."
+    }
+   },
+   "evaluation_criteria": {
+    "actions": [
+     {
+      "name": "return_delivered_order_items",
+      "arguments": {
+       "order_id": "#W6174054",
+       "item_ids": [
+        "9970989750"
+       ],
+       "payment_method_id": "gift_card_6566420"
+      }
+     }
+    ],
+    "communicate_info": []
+   },
+   "refused": [
+    {
+     "name": "return_delivered_order_items",
+     "arguments": {
+      "order_id": "#W6131421",
+      "item_ids": [
+       "9970989750"
+      ],
+      "payment_method_id": "credit_card_4142574"
+     }
+    }
+   ]
+  }
+ ]
+}

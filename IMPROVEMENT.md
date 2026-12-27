@@ -352,7 +352,7 @@ The exam holds more of the harder missing-tool cases, but that is not the reason
 much worse where it has every tool. The likely reason is that the fixes were made by reading practice
 failures. With only 18 such cases, luck plays a part too. This is the score to compare later exams with.
 
-### 22. Known problems fixed before the next loop, not yet tested with the real model
+### 22. Fixing the known problems: from 53 to 60 of 73
 
 We read the practice cases that failed in every run, and one more that failed in half of them. Three were
 mostly the test's doing, so we left those. The others came down to a few causes, each fixed in code where we could:
@@ -376,7 +376,33 @@ mostly the test's doing, so we left those. The others came down to a few causes,
 - 47 replies showed the question twice. Now 1 does.
 - All 17 item changes that tau2-bench expects are still handed over.
 
-This shows what the code stops, not what the agent then does. Only a paid run can show the new score.
+This shows what the code stops, not what the agent then does. So we ran the practice cases twice more:
+
+| Agent | Right, of 73 | Average | Cost of a run |
+| --- | --- | --- | --- |
+| Before the verifier | 50, 56, 53 | 53.0 | $0.62 |
+| With the verifier's code rules | 56, 53, 51 | 53.3 | $0.56 |
+| With these fixes | 59, 60 | 59.5 | $0.77 |
+
+A third run of the same version, not part of this test, got 65.
+
+**The fixes worked:** nine of the ten cases they aimed at were right in both runs (21, 31, 32, 44, 76, 87, 88, 109, 110).
+Case 45 still fails: the agent picks the wrong one of two canister vacuums.
+
+**Some cases got worse.** 43 went from always right to right once in three runs, and 103 from half to never. In both
+the agent did not open the order whose tracking number the customer wanted. The likely cause is our own change: the
+list of orders now shows so much that the agent sometimes does not open the order. 12, 17, 47, 93, 99 and 107 also
+failed more often. In the ones we read, it hung on what the simulated customer said or picked, so that may be chance.
+
+The practice cases are the ones we fixed, so this score is flattering. The exam was not run.
+
+### 23. 60 new cases, not yet run
+
+`evals/new_cases.py` makes 20 situations with three customers each, from store customers tau2-bench never uses. 40 cases
+are for practice and 20 are set aside. The right answers come from the store's data. Free tests show that the store
+allows each one, that doing it scores as right, and that doing nothing or one change too many scores as wrong.
+
+The 20 have the same situations as the 40, so they show whether a fix works for other customers, not for other problems.
 
 ## What we learned
 
