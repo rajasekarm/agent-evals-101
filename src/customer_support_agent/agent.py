@@ -40,7 +40,7 @@ from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.prebuilt import ToolNode
 from typing_extensions import TypedDict  # pydantic needs this one before Python 3.12
 
-from . import confirm, db, knowledge, store, version
+from . import confirm, db, knowledge, store, verifier, version
 from .tracing import set_version, traced
 
 PROMPT = Path(__file__).resolve().parents[2] / "prompts" / "system.md"
@@ -94,6 +94,10 @@ def make_tools(
             return ok
 
         result = json.loads(call(fn, **kwargs, confirmed=confirmed))
+        # The rules allow it and the customer has not agreed yet: is it what they asked for?
+        if "confirmation_needed" in result and (
+                doubt := verifier.objection(conn, customer_id, runtime.state["messages"], fn.__name__, kwargs)):
+            result = doubt
         return json.dumps({**result, confirm.AGREED: agreed[0]} if agreed and "error" not in result else result)
 
     def named_instead(messages: list[BaseMessage], order_id: str, item_id: str) -> str | None:

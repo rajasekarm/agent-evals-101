@@ -361,11 +361,11 @@ def change_address(
         "address1": address1.strip(), "address2": address2.strip(),
         "city": city.strip(), "state": state.strip().upper(), "zip": zip.strip(),
     }
-    if not (new["address1"] and new["city"] and re.fullmatch("[A-Z]{2}", new["state"])
+    if not (re.search(r"\d", new["address1"]) and new["city"] and re.fullmatch("[A-Z]{2}", new["state"])
             and re.fullmatch(r"\d{5}(-\d{4})?", new["zip"])):
         return {
             "error": "invalid_address",
-            "detail": "A US address is needed: street, city, two-letter state and zip code. Ask for what is missing.",
+            "detail": "A US address is needed: street and number, city, two-letter state and zip code. Ask for what is missing.",
         }
     old = json.loads(conn.execute("SELECT address FROM orders WHERE order_id = ?", (order_id,)).fetchone()[0])
     if new == old:

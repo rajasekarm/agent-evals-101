@@ -1,0 +1,111 @@
+"""The verifier (verifier.py): it questions a change the customer did not ask for, and lets the others through.
+
+No model is called: these are free. The conversations are shortened from saved tau2-bench practice cases.
+"""
+
+import json
+from typing import Any
+
+import pytest
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
+
+from customer_support_agent import verifier
+from customer_support_agent.confirm import HOW_TO_CONFIRM
+from harness import fresh_store, load_scenarios
+from test_confirm import CANCEL, PENDING, PENDING_OWNER, status, talk
+
+STORE = fresh_store()  # only read
+LAPTOPS, TABLETS, VACUUM, CARDS = "lei_wilson_4541", "chen_silva_7485", "daiki_johnson_9523", "sofia_li_9219"
+
+
+def swap(order: str, item: str, pay: str = "", **options: str) -> tuple[str, dict[str, Any]]:
+    return "exchange_items", {"order_id": order, "items": [{"item_id": item, "new_options": options}], "payment_method_id": pay}
+
+
+def back(order: str, item: str) -> tuple[str, dict[str, Any]]:
+    return "create_return", {"order_id": order, "item_id": item, "reason": "x", "refund_to": ""}
+
+
+LAPTOP = swap("#W2905754", "3478699712", processor="i7")
+CHEAP_TABLET, DEAR_TABLET = back("#W3069600", "8551474201"), back("#W9571698", "6065192424")
+ROBOT_VACUUM = back("#W9502127", "6259501109")
+CAMERA_MASTERCARD = swap("#W4689314", "5996159312", "credit_card_8105988", resolution="20MP")
+
+
+def cancel(reason: str) -> tuple[str, dict[str, Any]]:
+    return "cancel_order", {"order_id": "#W1", "reason": reason}
+
+
+def check(customer: str, call: tuple[str, dict[str, Any]], *said: str | BaseMessage) -> str | None:
+    messages = [HumanMessage(s) if isinstance(s, str) else s for s in said]
+    found = verifier.objection(STORE, customer, messages, *call)
+    return found["check"] if found else None
+
+
+@pytest.mark.parametrize(("expected", "customer", "call", "said"), [
+    # The reason for a cancellation must be the customer's own.
+    ("cancel_reason", "x", cancel("ordered by mistake"), ["Cancel my order, I don't like it anymore."]),
+    ("cancel_reason", "x", cancel("no longer needed"), ["Cancel it, I found it cheaper elsewhere."]),
+    ("cancel_reason", "x", cancel("no longer needed"), ["Please cancel the boot."]),
+    (None, "x", cancel("no longer needed"), ["Cancel it.", "I don’t need it any more."]),
+    (None, "x", cancel("no longer needed"), ["My plans changed and I won't be able to use it."]),
+    (None, "x", cancel("ordered by mistake"), ["I ordered this by accident."]),
+    # Two laptops in two orders.
+    ("which_item", LAPTOPS, LAPTOP, ["I want to exchange my laptop for the i7 version."]),
+    (None, LAPTOPS, LAPTOP, ["I want to exchange my laptop for the i7 version.", "The one with 16GB."]),
+    (None, LAPTOPS, LAPTOP, ["Exchange the laptop in order #W2905754 for the i7 version."]),
+    (None, LAPTOPS, LAPTOP, ["Exchange the laptop that came with the garden hose."]),
+    (None, LAPTOPS, LAPTOP, ["Exchange both of my laptops for the i7 version."]),
+    (None, LAPTOPS, LAPTOP, ["Exchange my laptop.", AIMessage("The one in #W2905754 or in #W4073673?"), "The first."]),
+    # "The more expensive one" is a fact that code can look up.
+    ("which_item", TABLETS, CHEAP_TABLET, ["I got two tablets. Return the more expensive one."]),
+    (None, TABLETS, DEAR_TABLET, ["I got two tablets. Return the more expensive one."]),
+    (None, TABLETS, DEAR_TABLET, ["Return the less expensive tablet.", "No, the more expensive tablet instead."]),
+    # Another version of the same product is an exchange.
+    ("exchange_instead", VACUUM, ROBOT_VACUUM, ["Exchange the robotic vacuum cleaner for a canister one.", "Then return it."]),
+    (None, VACUUM, ROBOT_VACUUM, ["Return the robotic vacuum cleaner."]),
+    # The card they asked for.
+    ("payment_method", CARDS, CAMERA_MASTERCARD, ["Exchange my camera for 20MP. Use my Visa."]),
+    (None, CARDS, CAMERA_MASTERCARD, ["Exchange my camera for 20MP. Use my Visa.", "OK, the Mastercard then."]),
+    (None, CARDS, CAMERA_MASTERCARD, ["Exchange my camera for 20MP."]),
+])
+def test_objections(expected: str | None, customer: str, call: tuple[str, dict[str, Any]], said: list[Any]) -> None:
+    assert check(customer, call, *said) == expected
+
+
+def test_it_asks_once_except_for_the_cancellation_reason() -> None:
+    def asked(customer: str, call: tuple[str, dict[str, Any]], first: str) -> list[BaseMessage]:
+        found = verifier.objection(STORE, customer, [HumanMessage(first)], *call)
+        return [HumanMessage(first), AIMessage("", tool_calls=[{"name": call[0], "args": call[1], "id": "1"}]),
+                ToolMessage(json.dumps(found), tool_call_id="1")]
+
+    before = asked(LAPTOPS, LAPTOP, "Exchange my laptop.")
+    assert check(LAPTOPS, LAPTOP, *before) == "which_item", "trying again at once does not help"
+    assert check(LAPTOPS, LAPTOP, *before, AIMessage("Which one?"), "The space grey one.") is None
+    before = asked("x", cancel("no longer needed"), "Cancel it.")
+    assert check("x", cancel("no longer needed"), *before, AIMessage("Why?"), "It is cheaper elsewhere.") == "cancel_reason"
+
+
+@pytest.mark.parametrize("framework", ["langchain", "dspy"])
+def test_in_a_conversation(framework: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AGENT_FRAMEWORK", framework)
+    monkeypatch.delenv("TRACING", raising=False)
+    monkeypatch.delenv("VERIFIER", raising=False)
+    conn = fresh_store()
+    first = [("Cancel it", [CANCEL, "Why do you want to cancel?"])]
+    assert HOW_TO_CONFIRM not in talk(conn, PENDING_OWNER, first), "the customer is not asked to agree to a made-up reason"
+    second = [*first, ("I don't need it any more", [CANCEL, "ok"])]
+    assert HOW_TO_CONFIRM in talk(conn, PENDING_OWNER, second) and status(conn, PENDING) == "pending"
+    talk(conn, PENDING_OWNER, [*second, ("Yes", ["Cancelled."])])
+    assert status(conn, PENDING) == "cancelled"
+
+    monkeypatch.setenv("VERIFIER", "off")
+    assert HOW_TO_CONFIRM in talk(fresh_store(), PENDING_OWNER, first)
+
+
+def test_the_eval_scenarios_are_not_stopped() -> None:
+    """Every scenario that should end in a cancellation says why."""
+    for s in load_scenarios():
+        if "cancel_order" in s["expect"].get("tools", []):
+            reasons = ("no longer needed", "ordered by mistake")
+            assert None in [check(s["customer"], cancel(r), s["message"]) for r in reasons], s["id"]

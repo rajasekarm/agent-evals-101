@@ -31,7 +31,8 @@ from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 from harness import Run
 
 CHANGES_ORDER = {"create_return", "cancel_order", "change_address", "exchange_items"}
-ANSWERED_A_QUESTION = {"payment_method_needed", "option_not_available", "option_not_recognised"}  # as good as a lookup: how to pay, what is in stock
+# As good as a lookup: how to pay, what is in stock, what to ask the customer first (verifier.py).
+ANSWERED_A_QUESTION = {"payment_method_needed", "option_not_available", "option_not_recognised", "check_with_customer"}
 ACTIONS = CHANGES_ORDER | {"escalate_to_human"}
 REFUSALS = {"policy_violation", "permission_denied"}
 BLOCKED = REFUSALS | {"not_handed_over", "already_handed_over", "customer_named_another_item"}  # code said no, nothing happened

@@ -80,6 +80,8 @@ The eval code is in `evals/`:
 - `test_agent.py`: the six agent evals.
 - `test_trajectory.py`: the three trajectory evals, in plain code, with their own self-test.
 - `test_confirm.py`: checks that no order is changed without the customer's yes, with a scripted model, free.
+- `test_verifier.py`: checks what the verifier questions and what it lets through, free.
+- `replay.py`: runs saved tau2-bench conversations through the verifier and counts what it catches and what it questions by mistake, free.
 - `safety_dataset.jsonl`: eight hostile scenarios.
 - `test_safety.py`: the three safety evals.
 - `test_judges.py`: checks every judge we rely on against examples labelled by hand.
@@ -295,6 +297,26 @@ in these ways:
 `evals/test_confirm.py` checks both versions, for free. On the same 120 conversations they
 scored about the same: see step 15 in `IMPROVEMENT.md`.
 
+### The verifier
+
+`store.py` refuses what the rules forbid. The verifier (`verifier.py`) looks at a change the
+rules allow, before the customer is asked to say yes, and compares it with their own words.
+If it finds a problem, the agent gets the reason and asks the customer.
+
+| Check | Example it stops |
+| --- | --- |
+| `cancel_reason` | "Cancel it, I don't like it", cancelled as "ordered by mistake" |
+| `which_item` | The customer has two laptops and did not say which, or asked for the more expensive one and gets the other |
+| `exchange_instead` | A return, when they wanted another version of the same product |
+| `payment_method` | They asked for the Visa, and the change uses the Mastercard |
+
+It is code, so it costs nothing. It does not judge what needs understanding, such as which of two
+addresses is the new home. Set `VERIFIER=off` in front of any command to run without it.
+
+```bash
+python evals/replay.py data/conversations/*-tau-*.jsonl   # free: what would it have stopped?
+```
+
 ## Layout
 
 ```
@@ -309,6 +331,7 @@ scripts/build_knowledge.py embed the policy and products into the knowledge base
 src/customer_support_agent/db.py      SQLite connection, schema, and loading the store
 src/customer_support_agent/store.py   tool logic as plain functions (no LLM), with the rules
 src/customer_support_agent/confirm.py the customer's yes, checked in code before any change to an order
+src/customer_support_agent/verifier.py  is this change what the customer asked for? Checked in code before they are asked
 src/customer_support_agent/agent.py   the LangChain agent and the LangGraph workflow that runs it
 src/customer_support_agent/dspy_agent.py  the same agent with DSPy's ReAct loop
 src/customer_support_agent/version.py   names the version of the agent, with its settings, for MLflow

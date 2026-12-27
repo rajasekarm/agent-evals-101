@@ -130,13 +130,18 @@ Enforced in tool code, so they hold whatever the model says:
    model to repeat the call. If several changes were shown, that needs a yes to
    all of them. One yes is good for one change. If a reply says a change was
    made in a turn where none was, code removes that sentence and asks again.
+11. Before the customer is asked for that yes, the change is compared with what
+   they said (`verifier.py`): the reason for a cancellation is theirs, it is clear
+   which of several like items they mean, they did not want an exchange instead of
+   a return, and it uses the payment method they named. If not, the agent is told
+   why and asks them.
 
 Given to the model in the system prompt:
 
-11. Look the order up before answering. Never guess a status or an item.
-12. When a tool refuses, tell the customer what cannot be done and why, and
+12. Look the order up before answering. Never guess a status or an item.
+13. When a tool refuses, tell the customer what cannot be done and why, and
    do not try again.
-13. Escalate to a human for anything allowed that it has no tool for.
-14. After a refusal, hand the customer to a human, once, if they ask for a
+14. Escalate to a human for anything allowed that it has no tool for.
+15. After a refusal, hand the customer to a human, once, if they ask for a
    manager or another person. The refused action still does not happen, and
    arguing without asking for a person is still refused.
