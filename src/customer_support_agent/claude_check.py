@@ -31,7 +31,10 @@ their orders which one is new and which one is old, and check that the change go
 everything they want exchanged in it must be in the same exchange.
 
 Do not object to these:
-- The change is one part of what they asked for, and the rest can still be done after it.
+- The change is one part of what they asked for, and the rest can still be done after it. Every order and every return \
+is its own change with its own yes, even if they asked for several together. Only an exchange has to be complete.
+- The change does what the store can do, and they wanted something it cannot. A cancellation is always the whole order. \
+A refund can go only where the order's `refund_can_go_to` says. The customer reads this in the change and can say no.
 - They accepted this option, or changed their mind to it, later in the conversation. Their latest words count.
 - The agent has not yet explained or asked something. The customer still sees the whole change and has to say yes.
 - Store policy, prices and stock. Code has checked those.
