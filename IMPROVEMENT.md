@@ -318,6 +318,40 @@ The same agent, rules, tools and 73 cases, three runs each. Only the loop that c
 
 LangChain stays the default.
 
+### 21. A verifier did not raise the score, and the first tau2-bench exam
+
+The verifier checks that a change is what the customer asked for, before they are asked to say yes.
+First come code rules (`verifier.py`). With `VERIFIER=claude`, Claude Haiku 5.5 then looks at what the rules let
+through (`claude_check.py`). LangChain and Luna, on the 73 practice cases:
+
+| | No verifier | Code rules | Code rules and Claude |
+| --- | --- | --- | --- |
+| Right, each run | 50, 56, 53 | 56, 53, 51 | 53 |
+| **Average** | **53** | **53** | **53** |
+| Average, all tools (54) | 41 | 41 | 40 |
+| Average, missing tool (19) | 12 | 13 | 13 |
+
+- **The rules rarely spoke up:** in 9 of 219 conversations, and 6 of those ended right. Case 45 went from
+  never right to right in two runs of three.
+- **Claude objected in 4 of 73, and 3 of those ended wrong.** Two of the three (57 and 82) had been right
+  in at least 5 of the 6 earlier runs. One run is too few to say that Claude caused it.
+- On three saved runs, 41 of 219 conversations held a wrong change. The rules catch 7, Claude 6 more,
+  and 28 pass both.
+The setup for the exam was chosen from these scores alone: the code rules, because they are free and do no
+visible harm. Claude's check stays in the code, off by default.
+
+**The hidden exam, taken once** (39 cases, code rules, $0.30):
+
+| | Exam | Practice, code rules |
+| --- | --- | --- |
+| All tools | 8 of 18 (44%) | 75% |
+| Missing tool | 12 of 21 (57%) | 67% |
+| **Total** | **20 of 39 (51%)** | **73%** |
+
+The exam holds more of the harder missing-tool cases, but that is not the reason for the gap: the agent did
+much worse where it has every tool. The likely reason is that the fixes were made by reading practice
+failures. With only 18 such cases, luck plays a part too. This is the score to compare later exams with.
+
 ## What we learned
 
 1. **Read the failures before fixing.** One misleading example in the instructions

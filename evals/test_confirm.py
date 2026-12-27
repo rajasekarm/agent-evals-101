@@ -34,6 +34,8 @@ def framework(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.setenv("AGENT_FRAMEWORK", request.param)
     # These conversations are made up, so they must not appear among the real ones.
     monkeypatch.delenv("TRACING", raising=False)
+    # Only the yes is tested here, so nothing may stop a change before it. See test_verifier.py.
+    monkeypatch.setenv("VERIFIER", "off")
     return request.param
 
 

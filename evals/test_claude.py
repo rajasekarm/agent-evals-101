@@ -26,6 +26,7 @@ def sent(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
     from langchain_anthropic import ChatAnthropic
 
     monkeypatch.setenv("ANTHROPIC_API_KEY", "not-a-key")
+    monkeypatch.setenv("VERIFIER", "off")  # the scripted agent makes up the reason; test_verifier.py checks that
     monkeypatch.delenv("AGENT_FRAMEWORK", raising=False)
     requests: list[dict[str, Any]] = []
     moves: list[Any] = [("get_order", {"order_id": PENDING}), CANCEL, "Shall I?", "It is cancelled."]
