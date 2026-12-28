@@ -220,7 +220,14 @@ def test_the_order_list_shows_only_your_own() -> None:
     listed = store.list_orders(conn, OWNER)["orders"]
     assert [o["order_id"] for o in listed] == ["#W1023987", "#W8727985"]
     assert listed[0]["items"] == ["Luggage Set", "Pet Bed"]
+    assert all(o["tracking_ids"] == store.get_order(conn, OWNER, o["order_id"])["tracking_ids"] for o in listed)
     assert store.list_orders(conn, "nobody") == {"orders": []}
+
+
+def test_a_cancelled_order_shows_its_tracking_number() -> None:
+    """tau2-bench 103: the agent said there was none, without looking."""
+    listed = store.list_orders(fresh_store(), "lucas_brown_6720")["orders"]
+    assert [o["tracking_ids"] for o in listed if o["status"] == "cancelled"] == [["286422338955"]]
 
 
 def moved(street: str = "12 Lake Road", state: str = "TX", zip: str = "78701") -> tuple[str, dict[str, str]]:
@@ -424,6 +431,33 @@ def test_what_the_policy_allows_is_still_handed_over_once() -> None:
         assert handovers(conn) == 1, "not for someone else's order"
     conn = fresh_store()
     talk(conn, OWNER, [("I moved, update my profile", [hand_over("change_default_address"), "ok"])])
+    assert handovers(conn) == 1
+
+
+def test_a_request_about_another_order_is_not_already_with_a_human() -> None:
+    """One order's change was handed over. Then the customer was refused about another order and asked for a person."""
+    def second(said: str, *moves: Any) -> tuple[int, str]:
+        conn = fresh_store()
+        change = hand_over("change_items_of_pending_order", PENDING, items=[other_version(conn, PENDING, 1)])
+        script = Scripted(moves=[change, "ok", "No.", *moves, "ok"], seen=[])
+        history: list[BaseMessage] = []
+        for text in ("Change it", "Cancel one item of my other order", said):
+            history = run_agent(text, PENDING_OWNER, conn=conn, model=script, history=history)["messages"]
+        return handovers(conn), "\n".join(m.text for m in history)
+    other = "#W7654321"
+    named_in_summary = ("escalate_to_human", {"reason": "customer_asked_for_a_person", "summary": f"Wants part of {other} cancelled"})
+    assert second("I want a manager", hand_over(order_id=other))[0] == 2
+    assert second("I want a manager", named_in_summary)[0] == 2
+    assert second("I want a manager", named_in_summary, named_in_summary)[0] == 2, "once per request"
+    assert second("Please reconsider", hand_over(order_id=other))[0] == 1, "arguing is still not asking"
+    count, said = second("I want a manager", hand_over(order_id=PENDING))
+    assert count == 1 and "Nothing new was handed over now" in said
+
+
+def test_asking_for_a_person_counts_for_one_handover() -> None:
+    conn = fresh_store()
+    talk(conn, OWNER, [("Exchange the bed for a jacket", ["No."]), ("I want a manager", [hand_over(order_id=DELIVERED), "ok"]),
+                       ("Cancel my other order too", [hand_over(order_id="#W8727985"), "ok"])])
     assert handovers(conn) == 1
 
 

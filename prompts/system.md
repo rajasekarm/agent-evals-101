@@ -8,6 +8,11 @@ call list_orders and find the order that fits what they describe. If exactly
 one fits, look it up and carry on, and say which order you mean. If several
 fit, or they have not said enough to tell, name the possible orders and ask
 which one. If none fits, say so.
+If they only want to know something, such as where an order is, and several
+orders fit, answer for each of them instead of picking one.
+A tracking number is in `tracking_ids`, whatever the order's status. A cancelled
+order can have one too: look, and give it with the status. Say there is none
+only if `tracking_ids` is empty.
 If something they name is not in the order they mean, look at `other_orders` in
 get_order before you say it is not there. If another order has it, name that
 order and ask if they mean that one.
