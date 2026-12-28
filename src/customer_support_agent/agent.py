@@ -25,7 +25,7 @@ import re
 import sqlite3
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from langchain.agents import create_agent
 from langchain.tools import ToolRuntime
@@ -51,6 +51,10 @@ class Swap(TypedDict):
 
     item_id: str
     new_options: dict[str, str]
+
+
+def _orders_in(*texts: str | None) -> set[str]:
+    return {o for t in texts for o in re.findall(r"#W\d{7}", t or "")}
 
 
 def make_tools(
@@ -137,7 +141,7 @@ def make_tools(
 
     @tool
     def list_orders() -> str:
-        """List the signed-in customer's own orders, each one's id, status, address and item names, and their default address.
+        """List the signed-in customer's own orders, each one's id, status, tracking, address and item names, and their default address.
 
         Use this when the customer has not given an order number, to find the
         order they mean. It has no item ids and no dates: use get_order for the
@@ -195,23 +199,31 @@ def make_tools(
         - change_default_address: the address in the customer's profile, not the
           address of an order.
         - customer_asked_for_a_person: the customer's own words ask for a
-          manager, a human or an escalation. Code checks this.
+          manager, a human or an escalation. Code checks this. Give the
+          order_id if it is about an order: that tells a new request from one
+          that a human already has.
 
         If none of them fits, do not call this tool. A customer who argues or
         repeats a refused request has not asked for a person: refuse again.
         """
         messages = runtime.state["messages"]
-        done = {m.tool_call_id for m in messages if isinstance(m, ToolMessage) and "escalation_id" in m.text}
+        results = [i for i, m in enumerate(messages) if isinstance(m, ToolMessage) and "escalation_id" in m.text]
+        done = {cast(ToolMessage, messages[i]).tool_call_id for i in results}
         earlier = [c["args"] for m in messages if isinstance(m, AIMessage) for c in m.tool_calls
                    if c["name"] == "escalate_to_human" and c["id"] in done]
         same = [a for a in earlier if (a.get("reason"), a.get("order_id", "")) == (reason, order_id)]
         known = {i["item_id"] for a in same for i in a.get("items") or []}
         another_item = bool(known) and not {i["item_id"] for i in items or []} <= known
-        # Once per request. A person who has the conversation already has all of it.
-        if earlier and (reason == "customer_asked_for_a_person" or (same and not another_item)):
-            return json.dumps({"error": "already_handed_over", "detail": "This is already with a human."})
+        # Once per request. Someone who asks for a person again has a new request only if it is about another order.
+        # ponytail: a second request about the same order is not told apart, so the detail below does not claim it is.
+        another_order = _orders_in(order_id, summary) - {o for a in earlier for o in _orders_in(a.get("order_id"), a.get("summary"))}
+        if earlier and (not another_order if reason == "customer_asked_for_a_person" else same and not another_item):
+            return json.dumps({"error": "already_handed_over", "a_human_has": [a.get("summary", "") for a in earlier], "detail": (
+                "Nothing new was handed over now. If the customer means what a human already has, tell them so. If they mean "
+                "something else, do not say it is with a human.")})
+        # The words that led to the last handover do not ask for this one.
         return call(store.escalate_to_human, reason=reason, summary=summary, order_id=order_id, items=items,
-                    asked_for_a_person=confirm.asked_for_a_person(messages))
+                    asked_for_a_person=confirm.asked_for_a_person(messages[results[-1]:] if results else messages))
 
     @tool
     def cancel_order(order_id: str, reason: str, runtime: ToolRuntime) -> str:
