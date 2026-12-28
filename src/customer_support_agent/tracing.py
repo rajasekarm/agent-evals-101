@@ -100,9 +100,13 @@ def _recording(handler: BaseCallbackHandler) -> Generator[None, None, None]:
 
 @contextmanager
 def traced(
-    name: str, input: Any = None, user_id: str | None = None, tags: list[str] | None = None
+    name: str, input: Any = None, user_id: str | None = None, tags: list[str] | None = None,
+    session_id: str | None = None,
 ) -> Generator[Any, None, None]:
-    """One trace. Inside another traced block, one step of that trace."""
+    """One trace. Inside another traced block, one step of that trace.
+
+    Traces with the same `session_id` are shown together, as one conversation.
+    """
     where = backend()
     if where == "mlflow" and _mlflow_ready():
         import mlflow
@@ -110,13 +114,13 @@ def traced(
 
         with mlflow.start_span(name) as span, _recording(MlflowLangchainTracer()):
             span.set_inputs(input)
-            mlflow.update_current_trace(user=user_id, tags={tag: "true" for tag in tags or []})
+            mlflow.update_current_trace(user=user_id, session_id=session_id, tags={tag: "true" for tag in tags or []})
             yield _MlflowSpan(span)
     elif where == "langfuse":
         from langfuse import get_client, propagate_attributes
         from langfuse.langchain import CallbackHandler
 
-        with propagate_attributes(trace_name=name, user_id=user_id, tags=tags):
+        with propagate_attributes(trace_name=name, user_id=user_id, session_id=session_id, tags=tags):
             with get_client().start_as_current_observation(name=name, input=input) as span:
                 with _recording(CallbackHandler()):
                     yield span
@@ -161,12 +165,22 @@ def set_version(name: str, params: dict[str, str]) -> None:
             mlflow.update_current_trace(model_id=version_id)
 
 
-def add_score(trace_id: str, name: str, good: bool, comment: str = "") -> None:
-    """A yes-or-no result on a trace, with the reason."""
+def add_score(trace_id: str, name: str, good: bool, comment: str = "", session_id: str | None = None) -> None:
+    """A yes-or-no result on a trace, with the reason.
+
+    With `session_id` it is about the whole conversation. MLflow wants such a score on the
+    conversation's first trace, and shows it for the session.
+    """
     if backend() == "mlflow":
         import mlflow
 
-        mlflow.log_feedback(trace_id=trace_id, name=name, value=good, rationale=comment or None)
+        if not recording():
+            flush()  # a finished trace is sent in the background, and MLflow refuses a score for one it does not have yet
+        try:
+            mlflow.log_feedback(trace_id=trace_id, name=name, value=good, rationale=comment or None,
+                                metadata={"mlflow.trace.session": session_id} if session_id else None)
+        except Exception as e:  # a lost score must not stop the run it is about
+            warnings.warn(f"MLflow did not take the score {name} ({type(e).__name__}: {e})", stacklevel=2)
     else:
         from langfuse import get_client
 

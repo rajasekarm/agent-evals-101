@@ -170,6 +170,12 @@ Simulated conversations also carry their check results as assessments. The
 improvement loop's practice conversations are recorded too, but not its hidden
 exam. If MLflow is not running, the agent says so and works as usual.
 
+To see a whole conversation and its trajectory scores, open Traces and pick **Sessions** (the
+speech bubble above the list). Click a session to read every message, then **Assess** for the scores:
+`right_actions`, `look_before_acting` and `no_repeats`. Each is True or False, and a False says why.
+They come from `simulate.py`, `tau.py`, `test_trajectory.py` and `scripts/ask.py`. `right_actions`
+is left out where nobody wrote down the right actions: `tau.py` and `ask.py`.
+
 Every trace is linked to the version of the agent that made it. Open the
 `support-agent` experiment and choose **Agent versions** on the left. The name is the framework, the
 model and the Git commit, such as `langchain-gpt-5-6-luna-a1b2c3d` (MLflow allows no dots). If the agent's

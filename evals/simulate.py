@@ -29,6 +29,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
+from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
@@ -45,7 +46,7 @@ from customer_support_agent.confirm import asks_for_a_person  # noqa: E402
 from customer_support_agent.tracing import traced  # noqa: E402
 from harness import fresh_store  # noqa: E402
 from langfuse_log import score  # noqa: E402
-from test_trajectory import CHANGES_ORDER, look_before_acting, right_actions, to_steps  # noqa: E402
+from test_trajectory import CHANGES_ORDER, look_before_acting, right_actions, score_trajectory, to_steps  # noqa: E402
 
 MAX_TURNS = 8  # a change to an order takes one more turn, for the yes
 WORKERS = 36  # conversations at once: nearly all waiting on the API, and well under its rate limit
@@ -307,13 +308,17 @@ def run_case(case: Case, judged: bool = True, record: bool = True,
     """`record=False` keeps the conversation out of MLflow and Langfuse, for the ones nobody should read."""
     result = Result(case, "")
     tags = ["simulated", "langchain", case.situation, case.behaviour]
+    session_id = f"{case.id}-{uuid4().hex[:8]}"  # the same case can run many times
     with get_usage_metadata_callback() as usage, (
-        traced("simulated-conversation", asdict(case), case.customer, tags) if record else nullcontext()
+        traced("simulated-conversation", asdict(case), case.customer, tags, session_id) if record else nullcontext()
     ) as span:
         try:
             messages = converse(case, customer, result.plans, max_turns)
             result.transcript = render(messages)
             result.broken_checks = check(case, messages)
+            if span:  # only our own situations say which actions are right, tau2-bench's do not
+                expected = expected_actions(case, messages) if check is check_actions else None
+                score_trajectory(span.trace_id, session_id, messages, expected)
             if judged:
                 # The judge needs the documents themselves, or it calls every fact taken from them unsupported.
                 verdict = judge(case, render(messages, full_documents=True))

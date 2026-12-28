@@ -14,8 +14,9 @@ from langchain_openai import ChatOpenAI
 import simulate
 from customer_support_agent import agent, tracing, version
 from customer_support_agent.agent import run_agent
-from harness import fresh_store
-from test_confirm import CANCEL, PENDING, PENDING_OWNER, Scripted
+from harness import fresh_store, run_scenario
+from test_confirm import CANCEL, PENDING, PENDING_OWNER, SCENARIOS, Scripted
+from test_trajectory import assert_sound, look_before_acting, no_repeats, right_actions
 
 URI = "http://localhost:5001"
 
@@ -142,9 +143,46 @@ def test_simulated_conversations_are_linked_to_a_version(monkeypatch: pytest.Mon
     try:
         [trace_id] = traces
         [made_by] = mlflow.search_logged_models(output_format="list")
-        assert client.get_trace_info(trace_id).trace_metadata["mlflow.modelId"] == made_by.model_id
+        info = client.get_trace_info(trace_id)
+        assert info.trace_metadata["mlflow.modelId"] == made_by.model_id
+        assert info.trace_metadata["mlflow.trace.session"].startswith("x-")
+        scores = {a.name for a in info.assessments}
+        assert {"look_before_acting", "no_repeats"} <= scores and "right_actions" not in scores, "nobody said what is right"
         assert run(record=False) == traces, "the hidden exam is not recorded"
     finally:
         client.delete_traces(experiment, trace_ids=list(traces))
+        for m in mlflow.search_logged_models(output_format="list"):
+            mlflow.MlflowClient().delete_logged_model(m.model_id)
+
+
+def test_a_conversation_is_one_session_with_its_trajectory_scores(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TRACING", "mlflow")
+    monkeypatch.setattr(tracing, "EXPERIMENT", "tracing-tests")
+    if not tracing._mlflow_ready():
+        pytest.skip(f"MLflow is not running at {URI}")
+    import mlflow
+    from mlflow.tracing.client import TracingClient
+
+    client, experiment = TracingClient(), mlflow.set_experiment("tracing-tests").experiment_id
+    # It never looks at the order, so that one check must fail.
+    by_mistake = ("cancel_order", {"order_id": PENDING, "reason": "ordered by mistake"})
+    run = run_scenario(SCENARIOS["cancel-pending-order"], model=Named(moves=[by_mistake, "ok", "Done."]))
+    tracing.flush()
+    traces = client.search_traces(
+        experiment_ids=[experiment], filter_string=f"metadata.`mlflow.trace.session` = '{run.session_id}'")
+    try:
+        assert run.trace_id
+        assert_sound(run, right_actions)
+        assert_sound(run, no_repeats)
+        with pytest.raises(AssertionError, match="without first seeing"):
+            assert_sound(run, look_before_acting)
+        assert len(traces) == 2, "the request and the yes"
+        assert min(traces, key=lambda t: t.info.request_time).info.trace_id == run.trace_id
+        scores = client.get_trace_info(run.trace_id).assessments
+        assert {a.name: a.value for a in scores} == {
+            "right_actions": True, "look_before_acting": False, "no_repeats": True}
+        assert all(a.metadata["mlflow.trace.session"] == run.session_id for a in scores)
+    finally:
+        client.delete_traces(experiment, trace_ids=[t.info.trace_id for t in traces])
         for m in mlflow.search_logged_models(output_format="list"):
             mlflow.MlflowClient().delete_logged_model(m.model_id)

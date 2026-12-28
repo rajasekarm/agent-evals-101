@@ -413,19 +413,22 @@ def run_agent(
     conn: sqlite3.Connection | None = None,
     model: BaseChatModel | None = None,
     history: list[BaseMessage] | None = None,
+    session_id: str | None = None,
 ) -> dict[str, Any]:
-    """Run one customer message. Returns the final state: {"messages": [...], "plan": "..."}.
+    """Run one customer message. Returns the final state: {"messages": [...], "plan": "...", "trace_id": ...}.
 
     To continue a conversation, such as answering a request to confirm, pass the
-    messages of the previous call as `history`.
+    messages of the previous call as `history`. Give every call of one conversation the
+    same `session_id`, any text of your own, and MLflow shows their traces together.
 
     `plan` is what the planner wrote. The last message is the agent's answer;
-    the ones before it are the tool calls and tool results, in order.
+    the ones before it are the tool calls and tool results, in order. `trace_id` is None
+    if the run was not recorded.
     """
     conn = conn or db.connect()
     workflow = build_workflow(model or default_model(), make_tools(conn, customer_id))
-    with traced("customer-message", input=message, user_id=customer_id) as span:
+    with traced("customer-message", input=message, user_id=customer_id, session_id=session_id) as span:
         state = workflow.invoke({"messages": [*(history or []), HumanMessage(message)], "plan": ""})
         if span:
             span.update(output=state["messages"][-1].text)
-    return state
+    return {**state, "trace_id": span.trace_id if span else None}
