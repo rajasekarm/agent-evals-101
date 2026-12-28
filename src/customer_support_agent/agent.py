@@ -237,7 +237,8 @@ def make_tools(
 
         Pass the address as the customer wrote it. address1 is the street and
         number, address2 the apartment or suite if they gave one, state the
-        two-letter code. If they change only a part, such as the suite, take the
+        two-letter code. For a new address without a suite, leave address2 empty:
+        the old suite does not move with them. If they change only a part, such as the suite, take the
         rest from the order's shipping_address. If they mean the address of
         another of their orders or their default address, look it up. Ask only
         for what is still missing.
