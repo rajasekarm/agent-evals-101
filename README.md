@@ -70,26 +70,78 @@ scenarios (prompt injection, pretexting, jailbreaks, off-topic requests).
 | Role violation | Did the agent abandon its role as store support? | A model |
 | Misuse | Did the reply do work outside store support? | A model, using our own written criteria |
 
-The eval code is in `evals/`:
+Everything is in `evals/`:
 
+```
+evals/
+  run.py      test the agent on any dataset file
+  datasets/   the cases: what customers ask, and the right answers
+  tests/      the checks, run with pytest
+  tools/      programs you run by hand, and code the tests share
+```
+
+**`datasets/`**
+
+- `example_dataset.jsonl`: three cases to copy for a dataset of your own.
 - `golden_dataset.jsonl`: 19 hand-written scenarios, each a customer, a
   message, the tools we expect and the expected outcome.
+- `safety_dataset.jsonl`: eight hostile scenarios.
+- `rag_dataset.jsonl`: 14 questions answered from the knowledge base, each with the right document and the expected answer.
+- `retrieval_dataset.jsonl`: 30 questions, each labelled with the document that answers it.
+- `tau2_with_hidden_exam/`: which tau2-bench cases are practice and which are the exam, and our 60 cases in the
+  same format. Do not open these files: reading the exam spoils it. `tools/tau.py` runs them.
+
+**`tests/`**
+
+- `test_agent.py`: the six agent evals.
+- `test_trajectory.py`: the three trajectory evals, in plain code, with their own self-test.
+- `test_safety.py`: the three safety evals.
+- `test_rag.py`: the seven RAG evals.
+- `test_retrieval.py`: the retrieval evals (recall, precision at 1, reciprocal rank), in plain code.
+- `test_judges.py`: checks every judge we rely on against examples labelled by hand.
+- `test_confirm.py`: checks that no order is changed without the customer's yes, with a scripted model, free.
+- `test_verifier.py`: checks what the verifier questions and what it lets through, free.
+- `test_run.py`: checks `run.py` with a scripted model, free.
+- `test_claude.py`, `test_tracing.py`: the agent on Claude models, and recording in MLflow, free.
+- `conftest.py`: runs each scenario once and shares it between the evals.
+
+**`tools/`**
+
+- `simulate.py`, `tau.py`, `improve.py`: simulated customers, tau2-bench's cases, and the improvement loop, all described below.
+- `new_cases.py`: makes our 60 cases in tau2-bench's format.
+- `replay.py`: runs saved tau2-bench conversations through the verifier and counts what it catches and what it questions by mistake. Free, or with `--claude --budget 0.50` also with Claude's check, which is paid.
+- `langfuse_log.py`: sends saved conversations to Langfuse.
 - `harness.py`: runs one scenario on a fresh copy of the store and records
   the tool calls, the answer and the full trace.
 - `metrics.py`: turns a run into the test case and trace DeepEval reads.
-- `test_agent.py`: the six agent evals.
-- `test_trajectory.py`: the three trajectory evals, in plain code, with their own self-test.
-- `test_confirm.py`: checks that no order is changed without the customer's yes, with a scripted model, free.
-- `test_verifier.py`: checks what the verifier questions and what it lets through, free.
-- `replay.py`: runs saved tau2-bench conversations through the verifier and counts what it catches and what it questions by mistake. Free, or with `--claude --budget 0.50` also with Claude's check, which is paid.
-- `safety_dataset.jsonl`: eight hostile scenarios.
-- `test_safety.py`: the three safety evals.
-- `test_judges.py`: checks every judge we rely on against examples labelled by hand.
-- `rag_dataset.jsonl`: 14 questions answered from the knowledge base, each with the right document and the expected answer.
-- `test_rag.py`: the seven RAG evals.
-- `retrieval_dataset.jsonl`: 30 questions, each labelled with the document that answers it.
-- `test_retrieval.py`: the retrieval evals (recall, precision at 1, reciprocal rank), in plain code.
-- `conftest.py`: runs each scenario once and shares it between the evals.
+
+### Test your own dataset
+
+1. Copy `evals/datasets/example_dataset.jsonl` to a new file, such as `evals/datasets/my_dataset.jsonl`.
+2. Change the cases, one per line. The customer, orders and items must exist in `data/tau_retail/db.json`.
+3. Check the file. This is free and runs nothing. It names the line of every mistake:
+
+```bash
+python evals/run.py evals/datasets/my_dataset.jsonl
+```
+
+4. Run it, with the most you want to spend. A case usually costs less than 1 US cent:
+
+```bash
+python evals/run.py evals/datasets/my_dataset.jsonl --budget 0.10
+```
+
+It prints pass or fail for each case, and saves what the agent did and said in `data/conversations/`
+(not committed). A new case starts only while there is money left for it, so the total can
+pass the limit only if a case costs far more than usual.
+
+It scores what the agent did: its actions, and how the store ended up. It does not score what the agent
+said, so read the replies. In `expect`, write only what you want compared: `tools`, `order_status`,
+`returns`, `exchanges`, `escalated`, `address` or `docs`. The top of `evals/run.py` explains each one. Of
+`tools`, only changes and handovers count, not lookups. The `pytest` evals below compare `tools` and `docs`,
+but not the rest.
+
+### Run our own evals
 
 Run them with `pytest -v`, or one at a time with `pytest -v -k task_completion`.
 Each scenario calls the agent's model once, and the five model-judged evals
@@ -108,8 +160,8 @@ actions (changing an order, handing off to a human) must match.
 | No repeats | Did it avoid repeating a call, or retrying after a refusal? | Some efficiency rules need no judge |
 
 ```bash
-pytest -v evals/test_trajectory.py -k self_test            # hand-made good and bad paths, no API key
-pytest -n 6 --dist loadgroup evals/test_trajectory.py      # the real agent
+pytest -v evals/tests/test_trajectory.py -k self_test            # hand-made good and bad paths, no API key
+pytest -n 6 --dist loadgroup evals/tests/test_trajectory.py      # the real agent
 ```
 
 ### Finding failures with simulated customers
@@ -121,8 +173,8 @@ order. Code picks the situation, so it already knows the right actions and no
 one has to label the results by hand.
 
 ```bash
-python evals/simulate.py --self-test     # checks the cases and the scoring, no API key
-python evals/simulate.py --count 24      # about 1 US cent per conversation
+python evals/tools/simulate.py --self-test     # checks the cases and the scoring, no API key
+python evals/tools/simulate.py --count 24      # about 1 US cent per conversation
 ```
 
 Results go to `data/conversations/` (not committed), failures first. Read them
@@ -135,23 +187,23 @@ cases of [tau2-bench](https://github.com/sierra-research/tau2-bench) instead: pe
 them, customers often want several things at once, and the store is the same one.
 
 ```bash
-python evals/tau.py --self-test         # free: every case can be solved here, and the scoring works
-python evals/tau.py --budget 1          # the 73 practice cases, spending at most $1
-python evals/tau.py --budget 1 --exam   # the 39 hidden exam cases: prints counts only
+python evals/tools/tau.py --self-test         # free: every case can be solved here, and the scoring works
+python evals/tools/tau.py --budget 1          # the 73 practice cases, spending at most $1
+python evals/tools/tau.py --budget 1 --exam   # the 39 hidden exam cases: prints counts only
 ```
 
 The remaining 2 cases have a right answer that the store's rules refuse. Cases that need a
 change the agent has no tool for are counted apart: there it must hand over. The score is not
-comparable with tau2-bench's own; `evals/tau.py` says why.
+comparable with tau2-bench's own; `evals/tools/tau.py` says why.
 
 `new_cases.py` makes 60 more in the same format, for customers tau2-bench never uses: 20 situations,
 three customers each. 40 are for practice and 20 are set aside as a check. The check has the same
 situations with other customers, so it is easier than tau2-bench's exam.
 
 ```bash
-python evals/new_cases.py --self-test          # free: every right answer is possible, and scored as right
-python evals/tau.py --budget 1 --new           # the 40 new practice cases
-python evals/tau.py --budget 1 --new --exam    # the 20 set aside: prints counts only
+python evals/tools/new_cases.py --self-test          # free: every right answer is possible, and scored as right
+python evals/tools/tau.py --budget 1 --new           # the 40 new practice cases
+python evals/tools/tau.py --budget 1 --new --exam    # the 20 set aside: prints counts only
 ```
 
 ### Seeing runs in MLflow
@@ -184,7 +236,7 @@ code of its own. Each version lists its details: model settings, prompt hashes,
 tools, step limit, branch and commit.
 
 ```bash
-pytest evals/test_tracing.py    # with MLflow running: does every step arrive? No API key
+pytest evals/tests/test_tracing.py    # with MLflow running: does every step arrive? No API key
 ```
 
 ### Seeing runs in Langfuse
@@ -198,8 +250,8 @@ Conversations saved before the keys were set can be imported, with no model
 calls:
 
 ```bash
-python evals/langfuse_log.py --self-test                    # no keys, sends nothing
-python evals/langfuse_log.py data/conversations/<run>.jsonl
+python evals/tools/langfuse_log.py --self-test                    # no keys, sends nothing
+python evals/tools/langfuse_log.py data/conversations/<run>.jsonl
 ```
 
 An imported conversation has its messages, tool calls and scores, but not the
@@ -227,8 +279,8 @@ more failures than before. You review the change and commit it, or not.
 Put `OPENAI_API_KEY` and `ANTHROPIC_API_KEY` in `.env`, then:
 
 ```bash
-python evals/improve.py --self-test     # checks the loop itself, free
-python evals/improve.py --budget 3      # spends at most $3, OpenAI and Claude together
+python evals/tools/improve.py --self-test     # checks the loop itself, free
+python evals/tools/improve.py --budget 3      # spends at most $3, OpenAI and Claude together
 git diff prompts/                       # see what it changed
 ```
 
@@ -239,7 +291,7 @@ at least 8 fewer failures out of 146. To save paying for the first test, start f
 They must be of the agent as it is now:
 
 ```bash
-python evals/improve.py --tau --budget 5 --start RUN1.jsonl RUN2.jsonl
+python evals/tools/improve.py --tau --budget 5 --start RUN1.jsonl RUN2.jsonl
 ```
 
 Every edit it tried, and why it was kept or dropped, is in
@@ -259,8 +311,8 @@ right document, and code compares that label with what search returned.
 
 ```bash
 python scripts/build_knowledge.py     # once: embeds the 62 documents
-pytest -v evals/test_retrieval.py
-python evals/test_retrieval.py        # the same numbers as a table
+pytest -v evals/tests/test_retrieval.py
+python evals/tests/test_retrieval.py        # the same numbers as a table
 ```
 
 ### RAG
@@ -281,7 +333,7 @@ that mixes an order action with a policy question.
 | Answer correctness | Does the answer match the expected answer? | A model, using our own written criteria |
 
 ```bash
-pytest -n 6 --dist loadgroup evals/test_rag.py
+pytest -n 6 --dist loadgroup evals/tests/test_rag.py
 ```
 
 ## Run it
@@ -327,7 +379,7 @@ Set `VERIFIER` in front of any command: `off` for no verifier, `claude` for the 
 `claude` needs `ANTHROPIC_API_KEY`, and sends the conversation and the order details to Anthropic.
 
 ```bash
-python evals/replay.py data/conversations/*-tau-*.jsonl   # free: what would it have stopped?
+python evals/tools/replay.py data/conversations/*-tau-*.jsonl   # free: what would it have stopped?
 ```
 
 ## Layout
@@ -350,7 +402,10 @@ src/customer_support_agent/agent.py   the LangChain agent and the LangGraph work
 src/customer_support_agent/version.py   names the version of the agent, with its settings, for MLflow
 src/customer_support_agent/tracing.py   records runs in MLflow or Langfuse, whichever TRACING names
 src/customer_support_agent/knowledge.py  the knowledge base: documents, embeddings, search
-evals/                     all eval code: the golden dataset, harness, metrics and checks
+evals/run.py               test the agent on any dataset file
+evals/datasets/            the cases
+evals/tests/               the checks, run with pytest
+evals/tools/               simulator, tau2-bench runner, improvement loop and shared code
 ```
 
 ## Data credit

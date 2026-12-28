@@ -9,7 +9,7 @@ from customer_support_agent import tracing
 from harness import RAG_DATASET, SAFETY_DATASET, Run, load_scenarios, run_scenario
 
 # Read .env so `pytest` works without exporting variables first.
-_env = Path(__file__).resolve().parents[1] / ".env"
+_env = Path(__file__).resolve().parents[2] / ".env"
 if _env.exists():
     for line in _env.read_text().splitlines():
         key, sep, value = line.partition("=")

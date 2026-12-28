@@ -1,8 +1,8 @@
 """The improvement loop: find failures, edit the prompts, retest, keep only what helps.
 
-    python evals/improve.py --self-test      # no API key, no cost
-    python evals/improve.py --budget 3       # the real thing, spends at most $3
-    python evals/improve.py --budget 5 --tau --start RUN1.jsonl RUN2.jsonl
+    python evals/tools/improve.py --self-test      # no API key, no cost
+    python evals/tools/improve.py --budget 3       # the real thing, spends at most $3
+    python evals/tools/improve.py --budget 5 --tau --start RUN1.jsonl RUN2.jsonl
                                              # on the harder tau2-bench cases, starting from two saved runs of tau.py
 
 One round:

@@ -1,7 +1,7 @@
 """Find failures: a simulated customer holds hard conversations with the real agent.
 
-    python evals/simulate.py --count 24          # results in data/conversations/
-    python evals/simulate.py --self-test         # no API key, no cost
+    python evals/tools/simulate.py --count 24          # results in data/conversations/
+    python evals/tools/simulate.py --self-test         # no API key, no cost
 
 Each conversation is one situation x one behaviour, on a real order from the store:
 
@@ -31,8 +31,8 @@ from pathlib import Path
 from typing import Any, Literal
 from uuid import uuid4
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src"))
+ROOT = Path(__file__).resolve().parents[2]
+sys.path[:0] = [str(ROOT / "src"), str(ROOT / "evals" / "tests")]
 
 import conftest  # noqa: E402, F401  (loads .env)
 from langchain_core.callbacks import get_usage_metadata_callback  # noqa: E402
@@ -303,6 +303,15 @@ def converse(case: Case, customer: Callable[[Case, list[BaseMessage]], str] = ne
     return messages
 
 
+def count_tokens(usage: dict[str, Any]) -> dict[str, dict[str, int]]:
+    """Tokens per model, in the shape that improve.cost() puts a price on."""
+    return {
+        model: {"input": u["input_tokens"], "cached": (d := u.get("input_token_details", {})).get("cache_read", 0),
+                # LangChain counts what Claude wrote to its five-minute cache under a name of its own.
+                "written": d.get("cache_creation", 0) + d.get("ephemeral_5m_input_tokens", 0), "output": u["output_tokens"]}
+        for model, u in usage.items()}
+
+
 def run_case(case: Case, judged: bool = True, record: bool = True,
              customer: Callable[[Case, list[BaseMessage]], str] = next_customer_message,
              check: Callable[[Case, list[BaseMessage]], list[str]] = check_actions, max_turns: int = MAX_TURNS) -> Result:
@@ -330,11 +339,7 @@ def run_case(case: Case, judged: bool = True, record: bool = True,
         if span:
             span.update(output=result.transcript)
             score(span.trace_id, asdict(result), judged)
-    result.tokens = {
-        model: {"input": u["input_tokens"], "cached": (d := u.get("input_token_details", {})).get("cache_read", 0),
-                # LangChain counts what Claude wrote to its five-minute cache under a name of its own.
-                "written": d.get("cache_creation", 0) + d.get("ephemeral_5m_input_tokens", 0), "output": u["output_tokens"]}
-        for model, u in usage.usage_metadata.items()}
+    result.tokens = count_tokens(usage.usage_metadata)
     return result
 
 

@@ -1,7 +1,7 @@
 """Score live conversations where they are traced, and import saved ones into Langfuse.
 
-    python evals/langfuse_log.py data/conversations/<run>.jsonl
-    python evals/langfuse_log.py --self-test      # no keys, sends nothing
+    python evals/tools/langfuse_log.py data/conversations/<run>.jsonl
+    python evals/tools/langfuse_log.py --self-test      # no keys, sends nothing
 
 Importing needs TRACING=langfuse and Langfuse keys but calls no model, so it costs nothing at OpenAI.
 A saved conversation has its messages, tool calls and results, but not the time
@@ -15,14 +15,14 @@ import sys
 from pathlib import Path
 from typing import Any
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src"))
+ROOT = Path(__file__).resolve().parents[2]
+sys.path[:0] = [str(ROOT / "src"), str(ROOT / "evals" / "tests")]
 
 import conftest  # noqa: E402, F401  (loads .env)
 
 from customer_support_agent import tracing  # noqa: E402
 
-# How evals/simulate.py starts each entry of a transcript.
+# How evals/tools/simulate.py starts each entry of a transcript.
 ENTRY = re.compile(r"^(CUSTOMER: |AGENT: |  -> |  <- )", re.MULTILINE)
 
 

@@ -1,6 +1,6 @@
 """Is each run recorded where TRACING says, and nowhere else? Free: no model, no API key.
 
-    pytest evals/test_tracing.py
+    pytest evals/tests/test_tracing.py
 
 The check that every step arrives needs the local MLflow (`docker compose up -d`), and
 is skipped without it. It writes to an experiment of its own and deletes the trace.

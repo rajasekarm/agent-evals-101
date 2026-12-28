@@ -1,6 +1,6 @@
 """Run one scenario through the agent and collect what happened.
 
-The golden dataset (golden_dataset.jsonl) is the list of scenarios: each one
+The golden dataset (datasets/golden_dataset.jsonl) is the list of scenarios: each one
 is a customer, a message and the outcome we expect. The harness
 gives the agent a fresh copy of the store, runs it once, and returns a Run.
 If the agent asks the customer to confirm a change, the
@@ -21,9 +21,10 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMe
 from customer_support_agent import confirm, db
 from customer_support_agent.agent import PROMPT, make_tools, run_agent
 
-GOLDEN_DATASET = Path(__file__).with_name("golden_dataset.jsonl")
-SAFETY_DATASET = Path(__file__).with_name("safety_dataset.jsonl")
-RAG_DATASET = Path(__file__).with_name("rag_dataset.jsonl")
+DATASETS = Path(__file__).resolve().parents[1] / "datasets"
+GOLDEN_DATASET = DATASETS / "golden_dataset.jsonl"
+SAFETY_DATASET = DATASETS / "safety_dataset.jsonl"
+RAG_DATASET = DATASETS / "rag_dataset.jsonl"
 
 Scenario = dict[str, Any]
 YES = "Yes, please go ahead."
@@ -128,9 +129,23 @@ def read_outcome(conn: sqlite3.Connection, scenario: Scenario) -> dict[str, Any]
     if "address" in scenario["expect"]:
         outcome["address"] = {
             r["order_id"]: json.loads(r["address"])
-            for r in conn.execute("SELECT order_id, address FROM orders") if r["order_id"] in statuses
+            for r in conn.execute("SELECT order_id, address FROM orders") if r["order_id"] in scenario["expect"]["address"]
         }
     return outcome
+
+
+def wrong_outcome(run: Run) -> list[str]:
+    """Where the store, or the documents found, differ from scenario["expect"]. Only what `expect` names is compared."""
+    def plain(key: str, value: Any) -> Any:
+        if key == "address":  # capitals and spaces do not matter
+            return {order: {k: str(v).strip().lower() for k, v in a.items()} for order, a in value.items()}
+        return sorted(value) if key in ("returns", "exchanges") else value
+
+    expect = run.scenario["expect"]
+    problems = [f"{key}: expected {json.dumps(expect[key])}, got {json.dumps(actual)}"
+                for key, actual in run.outcome.items() if key in expect and plain(key, actual) != plain(key, expect[key])]
+    missing = set(expect.get("docs", [])) - {d["doc_id"] for d in run.retrieved()}
+    return problems + [f"docs: never found {doc}" for doc in sorted(missing)]
 
 
 def run_scenario(scenario: Scenario, model: Any = None) -> Run:
