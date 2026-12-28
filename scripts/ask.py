@@ -9,7 +9,7 @@ from pathlib import Path
 from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT / "src"), str(ROOT / "evals")]
+sys.path[:0] = [str(ROOT / "src"), str(ROOT / "evals" / "tools"), str(ROOT / "evals" / "tests")]
 
 from customer_support_agent.agent import run_agent  # noqa: E402
 from customer_support_agent.confirm import HOW_TO_CONFIRM  # noqa: E402

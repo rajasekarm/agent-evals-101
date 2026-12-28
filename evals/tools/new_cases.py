@@ -1,10 +1,10 @@
 """Write new practice cases, in tau2-bench's own format, for store customers tau2-bench never uses.
 
-    python evals/new_cases.py               # write evals/new_cases.json
-    python evals/new_cases.py --self-test   # free: every right answer is possible, and scored as right
+    python evals/tools/new_cases.py               # write evals/datasets/tau2_with_hidden_exam/new_cases.json
+    python evals/tools/new_cases.py --self-test   # free: every right answer is possible, and scored as right
 
 20 situations, each for three customers. Two are for practice ("new"), one is set aside as a check
-("new_check"). `evals/tau.py --new` runs them. The right answers come from the store's data, not from a model.
+("new_check"). `evals/tools/tau.py --new` runs them. The right answers come from the store's data, not from a model.
 
 The check has the same situations as practice, with other customers and orders. So it shows whether a fix
 works beyond the customers it was made with. Only tau2-bench's exam shows whether it works on other situations.
@@ -23,7 +23,7 @@ from customer_support_agent import store
 from harness import fresh_store
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 
-FILE = tau.ROOT / "evals" / "new_cases.json"
+FILE = tau.NEW
 SEED = 12
 STYLES = (
     "You are polite and patient, and bring up one thing at a time.",

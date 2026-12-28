@@ -1,7 +1,7 @@
 """Trajectory evals: was the path the agent took a sound one? Plain code, no judge.
 
-    pytest -n 6 --dist loadgroup evals/test_trajectory.py
-    pytest -v evals/test_trajectory.py -k self_test   # no API key needed
+    pytest -n 6 --dist loadgroup evals/tests/test_trajectory.py
+    pytest -v evals/tests/test_trajectory.py -k self_test   # no API key needed
 
 | Eval               | Question                                                      |
 | ------------------ | ------------------------------------------------------------- |

@@ -1,9 +1,9 @@
 """Test the agent on tau2-bench's 114 retail cases: people wrote the customers and the right answers.
 
-    python evals/tau.py --self-test          # free
-    python evals/tau.py --budget 2           # the practice cases: saved, and traced
-    python evals/tau.py --budget 2 --exam    # the hidden exam: prints counts, keeps no conversation
-    python evals/tau.py --budget 2 --new     # our own cases in the same format (new_cases.py), --exam for their check
+    python evals/tools/tau.py --self-test          # free
+    python evals/tools/tau.py --budget 2           # the practice cases: saved, and traced
+    python evals/tools/tau.py --budget 2 --exam    # the hidden exam: prints counts, keeps no conversation
+    python evals/tools/tau.py --budget 2 --new     # our own cases in the same format (new_cases.py), --exam for their check
 
 A conversation passes when the store ends up as tau2-bench says it should: the same returns,
 exchanges, cancellations and addresses, and nothing else. The customer must also be told the facts they
@@ -42,8 +42,9 @@ from simulate import CUSTOMER_MODEL, END, ROOT, WORKERS, Case, Result
 from test_trajectory import error_of, to_steps
 
 TASKS = {t["id"]: t for t in json.loads((ROOT / "data" / "tau_retail" / "tasks.json").read_text())}
-SPLIT: dict[str, list[str]] = json.loads((ROOT / "evals" / "tau_split.json").read_text())
-NEW = ROOT / "evals" / "new_cases.json"
+CASES = ROOT / "evals" / "datasets" / "tau2_with_hidden_exam"
+SPLIT: dict[str, list[str]] = json.loads((CASES / "tau_split.json").read_text())
+NEW = CASES / "new_cases.json"
 if NEW.exists():  # new_cases.py writes it
     for part, tasks in json.loads(NEW.read_text()).items():
         SPLIT[part] = [t["id"] for t in tasks]

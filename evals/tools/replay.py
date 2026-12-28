@@ -1,13 +1,13 @@
 """What would the verifier have stopped? Replays saved tau2-bench conversations through it.
 
-    python evals/replay.py data/conversations/*-tau-*.jsonl                          # the rules: free
-    python evals/replay.py --claude --budget 0.50 data/conversations/*-tau-*.jsonl   # and Claude: paid
+    python evals/tools/replay.py data/conversations/*-tau-*.jsonl                          # the rules: free
+    python evals/tools/replay.py --claude --budget 0.50 data/conversations/*-tau-*.jsonl   # and Claude: paid
 
 The agent and the customer are not called: the saved tool calls run again on a fresh store, and before each question to
 the customer the verifier is asked what it thinks. Each objection is compared with tau2-bench's
 right answer: a change that is wrong is a catch, a change that is right is a false alarm.
 
-It cannot show what the agent would have done next. Only a real run (evals/tau.py) shows that.
+It cannot show what the agent would have done next. Only a real run (evals/tools/tau.py) shows that.
 """
 
 import argparse

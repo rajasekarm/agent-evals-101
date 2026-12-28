@@ -1,6 +1,6 @@
 """Does the agent send Claude requests it accepts? Free: the HTTP call is replaced, so no key and no cost.
 
-    pytest evals/test_claude.py
+    pytest evals/tests/test_claude.py
 """
 
 import copy

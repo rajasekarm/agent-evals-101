@@ -5,8 +5,8 @@ labelled with the document that answers it; these checks compare what search
 returned with that label, in plain code.
 
     python scripts/build_knowledge.py        # once, before the first run
-    pytest -v evals/test_retrieval.py
-    python evals/test_retrieval.py           # the same numbers as a table
+    pytest -v evals/tests/test_retrieval.py
+    python evals/tests/test_retrieval.py           # the same numbers as a table
 
 Three measures, all between 0 and 1:
 
@@ -24,12 +24,12 @@ from typing import Any
 
 import pytest
 
-# So `python evals/test_retrieval.py` finds the package too (pytest already does, via pytest.ini).
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+# So `python evals/tests/test_retrieval.py` finds the package too (pytest already does, via pytest.ini).
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
 from customer_support_agent import db, knowledge  # noqa: E402
 
-RETRIEVAL_DATASET = Path(__file__).with_name("retrieval_dataset.jsonl")
+RETRIEVAL_DATASET = Path(__file__).resolve().parents[1] / "datasets" / "retrieval_dataset.jsonl"
 K = knowledge.TOP_K  # how many documents search returns
 
 # Pass marks. Set before seeing any results; adjust them once you have read real numbers.
@@ -125,7 +125,7 @@ def test_precision_at_1(returned: dict[str, list[str]]) -> None:
 
 
 if __name__ == "__main__":
-    env = Path(__file__).resolve().parents[1] / ".env"
+    env = Path(__file__).resolve().parents[2] / ".env"
     if env.exists():
         for line in env.read_text().splitlines():
             key, sep, value = line.partition("=")

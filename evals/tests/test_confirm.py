@@ -1,6 +1,6 @@
 """Does the customer's yes really gate every change to an order? Free: no model, no API key.
 
-    pytest evals/test_confirm.py
+    pytest evals/tests/test_confirm.py
 
 A scripted stand-in for the model makes the worst moves it can. The real
 workflow, tools and store run around it.

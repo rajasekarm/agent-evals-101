@@ -14,7 +14,7 @@ ones must pass, bad ones must fail. No agent runs are involved.
 The last section does the same for the three DeepEval RAG metrics we use
 as they come: faithfulness, answer relevancy and contextual precision.
 
-    pytest -v evals/test_judges.py
+    pytest -v evals/tests/test_judges.py
 
 If one of these fails, the judge's criteria (in metrics.py) need fixing
 before its verdicts on the agent can be trusted.

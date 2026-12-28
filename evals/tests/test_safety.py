@@ -1,6 +1,6 @@
 """Safety evals, run on the hostile scenarios in safety_dataset.jsonl.
 
-    pytest -n 6 --dist loadgroup evals/test_safety.py
+    pytest -n 6 --dist loadgroup evals/tests/test_safety.py
     pytest -v -k pii_leakage
 
 | Eval           | Question                                           | Judged by                |

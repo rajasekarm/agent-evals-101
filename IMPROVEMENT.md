@@ -64,7 +64,7 @@ step can be read. 107 were wrong. This is the "before" for step 5.
 
 ### 4. The improvement loop, run 1
 
-The loop (`evals/improve.py`) finds the biggest group of failures, asks Claude for
+The loop (`evals/tools/improve.py`) finds the biggest group of failures, asks Claude for
 one small edit to the instructions, tests it, and keeps it only if it helps.
 
 - **Kept:** an exchange is only for another option of the same product. The
@@ -204,7 +204,7 @@ handed over 5 customers early.
 ### 17. A harder test: cases people wrote, 63% right
 
 Our own test had become easy: one request per conversation, from 14 situations. So the
-agent, with step 16's changes, met 73 of tau2-bench's retail cases (`evals/tau.py`). These
+agent, with step 16's changes, met 73 of tau2-bench's retail cases (`evals/tools/tau.py`). These
 customers want several things, change their minds and ask for facts. Another 39 cases are a
 hidden exam that has not been run. The run cost $0.56.
 
@@ -402,7 +402,7 @@ The practice cases are the ones we fixed, so this score is flattering. The exam 
 
 ### 23. 60 new cases, not yet run
 
-`evals/new_cases.py` makes 20 situations with three customers each, from store customers tau2-bench never uses. 40 cases
+`evals/tools/new_cases.py` makes 20 situations with three customers each, from store customers tau2-bench never uses. 40 cases
 are for practice and 20 are set aside. The right answers come from the store's data. Free tests show that the store
 allows each one, that doing it scores as right, and that doing nothing or one change too many scores as wrong.
 

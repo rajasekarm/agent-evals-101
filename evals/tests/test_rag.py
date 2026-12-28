@@ -5,7 +5,7 @@ only in the store policy or the product catalogue, with the document that
 holds it and the answer we expect, both written by hand.
 
     python scripts/build_knowledge.py                       # once
-    pytest -n 6 --dist loadgroup evals/test_rag.py
+    pytest -n 6 --dist loadgroup evals/tests/test_rag.py
     pytest -v -k faithfulness
 
 | Eval                 | Question                                                    | Judged by             |
