@@ -34,6 +34,7 @@ _REASON = {
     "ordered by mistake": re.compile(r"\bmistake|\baccident|\bby error\b|\bin error\b|\bwrong (item|order|one|thing)|\bmeant to order\b"),
 }
 _MOVED = re.compile(r"\b(moved|moving|(new|old) (home|house|place|apartment|address))\b")
+_KEEP_SUITE = re.compile(r"\b(same|keep|still)\b.{0,20}\b(suite|apartment|apt|unit)\b")
 _ALL = re.compile(r"\b(both|all(?! other)|every|everything|each)\b")
 _DEAREST = re.compile(r"\b(more|most) expensive\b|\b(pricier|priciest|dearer|dearest)\b")
 _CHEAPEST = re.compile(r"\b(less|least) expensive\b|\bcheap(er|est)\b")
@@ -83,7 +84,7 @@ def by_rules(
     if tool == "cancel_order":
         return _cancel_reason(said, args["reason"])
     if tool == "change_address":
-        found = _which_address(conn, customer_id, said, args)
+        found = _which_address(conn, customer_id, said, args) or _old_suite(conn, customer_id, said, args)
         return None if found is None or _answered(messages, found) else found
     if tool not in ("create_return", "exchange_items"):
         return None
@@ -115,6 +116,22 @@ def _which_address(conn: sqlite3.Connection, customer_id: str, said: list[str], 
         f"The customer moved, and their account has {len(used)} addresses: "
         f"{listed}. The default address may be the old one. "
         "Name the ones that fit what they said, with the order each is used for, and ask which is the new one."))
+
+
+def _old_suite(conn: sqlite3.Connection, customer_id: str, said: list[str], args: dict[str, Any]) -> store.Result | None:
+    """The customer wrote out a new address, and the agent added a suite they did not mention: the one of the old address."""
+    suite, account = args.get("address2", "").strip(), store.list_orders(conn, customer_id)
+    if not suite or _says("\n".join(said), suite.split()[-1]) or any(_KEEP_SUITE.search(s) for s in said):
+        return None
+    known = [store.one_line(account["default_address"]), *(o["ships_to"] for o in account["orders"])]
+    if any(a.lower().startswith(f"{args['address1'].strip()}, {suite}, ".lower()) for a in known):
+        return None  # looked up as a whole, suite included
+    now = next((o["ships_to"] for o in account["orders"] if o["order_id"] == args["order_id"]), "")
+    if now.endswith(args["zip"].strip()):
+        return None  # still the same area, so it may only correct the street
+    return _object("old_suite", store.one_line(args), (
+        f"The customer did not say '{suite}' for this address. An old suite does not belong to a new address: "
+        "call change_address again without address2. If they did mean to keep it, ask them."))
 
 
 def _object(check: str, about: str, detail: str) -> store.Result:

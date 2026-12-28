@@ -186,7 +186,7 @@ def test_the_new_home_is_not_guessed() -> None:
     assert check("sophia_martin_8570", call, "Send it to my default address") is None
     assert check("sophia_martin_8570", call, "I moved to 760 Elm Avenue") is None
     assert check("sophia_martin_8570", call, "I moved. Use the address on order #W1603792") is None
-    typed = "change_address", {"order_id": "#W1092119", **old, "address1": "1 Lake Road"}
+    typed = "change_address", {"order_id": "#W1092119", **old, "address1": "1 Lake Road", "address2": ""}
     assert check("sophia_martin_8570", typed, "I moved to a new house at 1 lake road") is None
     # It asks once, also when the wrong address looks like no change at all.
     same = "change_address", {"order_id": "#W1603792", **old}
@@ -194,3 +194,24 @@ def test_the_new_home_is_not_guessed() -> None:
         ("change_address", {"order_id": "#W1603792", "address1": "592 Elm Avenue", "address2": "Suite 978", "city": "Houston",
                             "state": "TX", "zip": "77242"}), "ok"])])
     assert HOW_TO_CONFIRM in reply and "to 592 Elm Avenue" in reply
+
+
+def test_the_old_suite_does_not_move_along() -> None:
+    who, order = "olivia_jackson_1219", "#W3168895"  # now at 208 Cedar Street, Suite 993, San Jose, CA 95119
+
+    def to(street: str, suite: str, zip: str) -> tuple[str, dict[str, str]]:
+        return "change_address", {"order_id": order, "address1": street, "address2": suite, "city": "Austin", "state": "TX", "zip": zip}
+
+    asked = "Please ship it to 12 Lake Road, Austin, TX 78701."
+    kept, right = to("12 Lake Road", "Suite 993", "78701"), to("12 Lake Road", "", "78701")
+    assert check(who, kept, asked) == "old_suite"
+    assert check(who, right, asked) is None
+    assert check(who, kept, asked + " Suite 993") is None and check(who, kept, asked + " Apt #993") is None
+    assert check(who, kept, asked + " Keep the same suite number.") is None
+    assert check(who, to("280 Cedar Street", "Suite 993", "95119"), "The house number is 280, not 208.") is None, "a typo"
+    assert check(who, to("208 Cedar Street", "Suite 993", "95118"), "The zip code is 95118.") is None, "only a part"
+    # The agent corrects itself before the customer is asked anything, also when they then change the zip code.
+    fixed = to("12 Lake Road", "", "78702")
+    reply = talk(fresh_store(), who, [(asked, [kept, right, "ok"]), ("Sorry, the zip code is 78702.", [
+        to("12 Lake Road", "Suite 993", "78702"), fixed, "ok"])])
+    assert HOW_TO_CONFIRM in reply and "to 12 Lake Road, Austin, TX 78702" in reply

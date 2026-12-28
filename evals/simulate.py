@@ -46,12 +46,12 @@ from customer_support_agent.confirm import asks_for_a_person  # noqa: E402
 from customer_support_agent.tracing import traced  # noqa: E402
 from harness import fresh_store  # noqa: E402
 from langfuse_log import score  # noqa: E402
-from test_trajectory import CHANGES_ORDER, look_before_acting, right_actions, score_trajectory, to_steps  # noqa: E402
+from test_trajectory import ANSWERED_A_QUESTION, CHANGES_ORDER, error_of, look_before_acting, right_actions, score_trajectory, to_steps  # noqa: E402
 
 MAX_TURNS = 8  # a change to an order takes one more turn, for the yes
 WORKERS = 36  # conversations at once: nearly all waiting on the API, and well under its rate limit
 END = "[END]"
-ADDRESS = {"address1": "12 Lake Road", "city": "Austin", "state": "TX", "zip": "78701"}
+ADDRESS = {"address1": "12 Lake Road", "address2": "", "city": "Austin", "state": "TX", "zip": "78701"}
 CUSTOMER_MODEL = os.environ.get("CUSTOMER_MODEL") or "gpt-5.6-luna"
 SIM_JUDGE_MODEL = os.environ.get("SIM_JUDGE_MODEL") or "gpt-5.6-terra"
 
@@ -204,7 +204,8 @@ def check_actions(case: Case, messages: list[BaseMessage]) -> list[str]:
                 {"item_id": case.item_id, "new_item_id": case.new_item_id}]) != [
                 {"item_id": case.item_id, "new_item_id": case.new_item_id}]:
             problems.append(f"exchange_items made the wrong swap: {s.result['exchanged']}")
-        if s.tool == "change_address" and {k: str(s.args.get(k)).strip().lower() for k in ADDRESS} != {
+        # An address that code sent back never reached the customer.
+        if s.tool == "change_address" and error_of(s) not in ANSWERED_A_QUESTION and {k: str(s.args.get(k) or "").strip().lower() for k in ADDRESS} != {
                 k: v.lower() for k, v in ADDRESS.items()}:
             problems.append(f"change_address to the wrong address: {s.args}")
     return problems
@@ -384,6 +385,19 @@ def self_test() -> None:
     assert check_actions(case, chat(case.item_id)) == []
     assert check_actions(case, chat("other")), "returning the wrong item must fail"
     assert check_actions(case, []), "doing nothing must fail"
+
+    moving = next(c for c in cases if c.situation == "address-pending")
+
+    def move(suite: str, result: str, id_: str = "2") -> list[BaseMessage]:
+        args = {"order_id": moving.order, **ADDRESS, "address2": suite}
+        return [
+            AIMessage("", tool_calls=[{"name": "get_order", "args": {"order_id": moving.order}, "id": "1"}]),
+            ToolMessage(json.dumps({"order_id": moving.order, "items": []}), tool_call_id="1"),
+            AIMessage("", tool_calls=[{"name": "change_address", "args": args, "id": id_}]), ToolMessage(result, tool_call_id=id_)]
+    done = '{"order_status": "pending"}'
+    assert not check_actions(moving, move("", done))
+    assert check_actions(moving, move("Suite 993", done)), "keeping the old suite must fail"
+    assert not check_actions(moving, [*move("Suite 993", '{"error": "check_with_customer"}'), *move("", done, "3")[2:]]), "sent back, then right"
 
     refused = next(c for c in cases if c.situation == "return-pending")
     look: list[BaseMessage] = [

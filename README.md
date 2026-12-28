@@ -315,6 +315,7 @@ If it finds a problem, the agent gets the reason and asks the customer.
 | `exchange_instead` | A return, when they wanted another version of the same product |
 | `payment_method` | They asked for the Visa, and the change uses the Mastercard |
 | `which_address` | They moved, and the agent took the old address for the new one |
+| `old_suite` | They gave a new address without a suite, and the agent added the suite of the old one |
 
 It is code, so it costs nothing. It does not judge what needs understanding: it asks which of two
 addresses is the new home, but cannot tell. For that there is a second step, off by default because it costs money:
