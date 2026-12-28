@@ -14,6 +14,7 @@ import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 
@@ -37,6 +38,8 @@ class Run:
     tools_called: list[tuple[str, dict[str, Any]]]  # (tool name, arguments), in order
     answer: str
     outcome: dict[str, Any]  # same shape as scenario["expect"], minus "tools"
+    session_id: str = ""
+    trace_id: str | None = None  # of the first customer message; None if the run was not recorded
 
     def trace(self) -> str:
         """The run as readable text, for failure messages."""
@@ -131,11 +134,13 @@ def read_outcome(conn: sqlite3.Connection, scenario: Scenario) -> dict[str, Any]
 
 
 def run_scenario(scenario: Scenario, model: Any = None) -> Run:
-    conn = fresh_store()
-    state = run_agent(scenario["message"], scenario["customer"], conn=conn, model=model)
+    conn, session_id = fresh_store(), str(uuid4())
+    state = run_agent(scenario["message"], scenario["customer"], conn=conn, model=model, session_id=session_id)
+    trace_id = state["trace_id"]
     plan = str(state.get("plan", ""))
     if confirm.HOW_TO_CONFIRM in state["messages"][-1].text:
-        state = run_agent(YES, scenario["customer"], conn=conn, model=model, history=state["messages"])
+        state = run_agent(YES, scenario["customer"], conn=conn, model=model, history=state["messages"],
+                          session_id=session_id)
         plan += f"\n\nAfter the customer said yes:\n{state.get('plan', '')}"
     messages: list[BaseMessage] = state["messages"]
     tools_called = [
@@ -155,4 +160,6 @@ def run_scenario(scenario: Scenario, model: Any = None) -> Run:
         tools_called=tools_called,
         answer=messages[-1].text,
         outcome=read_outcome(conn, scenario),
+        session_id=session_id,
+        trace_id=trace_id,
     )

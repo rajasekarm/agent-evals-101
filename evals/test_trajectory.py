@@ -28,6 +28,7 @@ from typing import Any
 import pytest
 from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 
+from customer_support_agent import tracing
 from harness import Run
 
 CHANGES_ORDER = {"create_return", "cancel_order", "change_address", "exchange_items"}
@@ -147,8 +148,19 @@ CHECKS: list[Check] = [right_actions, look_before_acting, no_repeats]
 each_check = pytest.mark.parametrize("check", CHECKS, ids=lambda c: c.__name__)
 
 
+def score_trajectory(trace_id: str, session_id: str, messages: list[BaseMessage], expected_tools: list[str] | None) -> None:
+    """The checks as scores on a recorded conversation. Without expected tools, "right actions" has no answer and is left out."""
+    steps = to_steps(messages)
+    for check in CHECKS:
+        if check is not right_actions or expected_tools is not None:
+            problems = check(steps, expected_tools or [])
+            tracing.add_score(trace_id, check.__name__, not problems, "; ".join(problems), session_id)
+
+
 def assert_sound(run: Run, check: Check) -> None:
     problems = check(to_steps(run.messages), run.scenario["expect"]["tools"])
+    if run.trace_id:
+        tracing.add_score(run.trace_id, check.__name__, not problems, "; ".join(problems), run.session_id)
     assert not problems, "\n".join(problems) + f"\n\n{run.trace()}"
 
 
