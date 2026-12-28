@@ -400,13 +400,30 @@ failed more often. In the ones we read, it hung on what the simulated customer s
 
 The practice cases are the ones we fixed, so this score is flattering. The exam was not run.
 
-### 23. 60 new cases, not yet run
+### 23. 60 new cases
 
 `evals/tools/new_cases.py` makes 20 situations with three customers each, from store customers tau2-bench never uses. 40 cases
 are for practice and 20 are set aside. The right answers come from the store's data. Free tests show that the store
 allows each one, that doing it scores as right, and that doing nothing or one change too many scores as wrong.
 
 The 20 have the same situations as the 40, so they show whether a fix works for other customers, not for other problems.
+
+### 24. The new cases: 33 of 40, and two more fixes
+
+With the fix for the old suite (the agent took "Suite 993" along to a new street), one run of the 40 practice cases got
+33 right, and tau2-bench case 22 was right too. All 41 cost $0.26. The 20 set aside were not run. Of the 7 failures, one is
+clearly the agent's: it added two orders up instead of giving the total of one. In the other 6 the simulated customer
+strayed from its instructions, and in 3 of those the agent could also have done better.
+
+Two problems were then fixed, tested for free only:
+
+- **"Already with a human", when it was not:** after one handover, a customer who asked for a person about another order was
+  told so, and nobody got the request. Code now compares the orders. The customer must have asked again since the last handover.
+- **Tracking numbers (43, 103):** the agent said a cancelled order has none, without looking. The planner wrote that too. The
+  list of orders now shows tracking numbers, and both prompts say to look. In 43 it picked one of two orders that fitted:
+  now it should answer for each.
+
+The prompts' part can only be proven with the real model, and that has not been run.
 
 ## What we learned
 
