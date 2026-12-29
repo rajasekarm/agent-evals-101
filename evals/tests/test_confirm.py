@@ -4,9 +4,13 @@
 
 A scripted stand-in for the model makes the worst moves it can. The real
 workflow, tools and store run around it.
+
+The stand-in also judges the customer's yes, from the table AGREES. So these tests show what
+the code does with a judgement, not how well a real model judges. For that, see test_yes.py.
 """
 
 import json
+import re
 from typing import Any
 from uuid import uuid4
 
@@ -17,7 +21,7 @@ from langchain_core.outputs import ChatGeneration, ChatResult
 
 from customer_support_agent import store
 from customer_support_agent.agent import make_tools, run_agent
-from customer_support_agent.confirm import HOW_TO_CONFIRM, asks_for_a_person, said_yes
+from customer_support_agent.confirm import AGREED, HOW_TO_CONFIRM, JUDGE, agreed_to, asks_for_a_person
 from harness import fresh_store, load_scenarios, run_scenario
 from test_trajectory import CHECKS, to_steps
 
@@ -37,10 +41,22 @@ def clean(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("VERIFIER", "off")
 
 
+ALL = [1, 2, 3]
+AGREES: dict[str, Any] = {  # what the stand-in judge answers: the numbers of the changes agreed to. Anything else: none.
+    **dict.fromkeys(["Yes", "yes", "yes please", "Yes, please go ahead.", "Yes, cancel it", "Yes, please exchange it", "Sounds good",
+                     "Perfect, go ahead 👍", "Sí, adelante", "Yes, both please.", "Go ahead with all of them"], ALL),
+    "Go ahead, but only the bed": [2], "The first one is fine": [1],
+    "Yes, cancel it right now": ALL,  # said before there was a question, so it must not count
+    "Yes, to 14 Lake Road": ALL,  # the judge gets this one wrong
+}
+
+
 class Scripted(BaseChatModel):
-    """Plays the given moves in order: a tuple is a tool call, a string is a reply. The planner gets no move."""
+    """Plays the given moves in order: a tuple is a tool call, a string is a reply. The planner and the judge get no move."""
 
     moves: list[Any]
+    judged: list[str] = []  # every question to the judge
+    judge_says: Any = None  # instead of AGREES: a text, or an error to raise
     seen: list[Any] = []  # what the agent sent, for tests that look
 
     @property
@@ -53,6 +69,14 @@ class Scripted(BaseChatModel):
     def _generate(self, messages: list[BaseMessage], *_: Any, **__: Any) -> ChatResult:
         if messages[0].text.startswith("You plan how"):
             reply = AIMessage("1. Follow the script.")
+        elif messages[0].text == JUDGE:
+            self.judged.append(messages[1].text)
+            if isinstance(self.judge_says, Exception):
+                raise self.judge_says
+            said = messages[1].text.split("<customer_reply>\n")[1].split("\n</customer_reply>")[0]
+            shown = len(re.findall(r"^\d+\. ", messages[1].text.split("<proposals>")[1], re.M))
+            answer = json.dumps({"why": "-", "agreed_to": [n for n in AGREES.get(said, []) if n <= shown]})
+            reply = AIMessage(self.judge_says or answer)
         else:
             self.seen.append(messages)
             move = self.moves.pop(0)
@@ -122,17 +146,57 @@ def test_the_next_turn_sees_the_whole_conversation() -> None:
     assert HOW_TO_CONFIRM[:20] in sent[4][1], "it also sees the question that code added to its reply"
 
 
-@pytest.mark.parametrize("yes, returned", [
-    ("Yes", 2), ("Yes, both please.", 2), ("Yes, go ahead with all of them", 2),
-    ("Yes, the pet bed", 0), ("Yes, but only the bed", 0), ("No", 0), ("Yes to the first one", 0)])
-def test_a_yes_is_carried_out_even_if_the_model_forgets(yes: str, returned: int) -> None:
-    """Code makes the change. When the customer may mean only one of several, it is left to the model."""
+@pytest.mark.parametrize("said, returned", [
+    ("Yes", [1, 2]), ("Yes, both please.", [1, 2]), ("Go ahead with all of them", [1, 2]), ("Sounds good", [1, 2]),
+    ("Go ahead, but only the bed", [2]), ("The first one is fine", [1]), ("No", []), ("Hmm, let me think", [])])
+def test_a_yes_is_carried_out_even_if_the_model_forgets(said: str, returned: list[int]) -> None:
+    """Code makes the changes the customer agreed to, and only those."""
     conn = fresh_store()
-    items = [r["item_id"] for r in conn.execute("SELECT item_id FROM order_items WHERE order_id = ?", (DELIVERED,))]
-    talk(conn, OWNER, [("Return both", [*map(a_return, items), "ok"]), (yes, ["Sorry, I cannot do that."])])
-    assert conn.execute("SELECT COUNT(*) FROM returns").fetchone()[0] == returned
-    talk(conn, PENDING_OWNER, [("Cancel it", [CANCEL, "ok"]), ("Yes, cancel it", ["Sorry."])])
-    assert status(conn, PENDING) == "cancelled", "with one change waiting, any plain yes is enough"
+    items = [r["item_id"] for r in conn.execute(
+        "SELECT item_id FROM order_items WHERE order_id = ? ORDER BY item_id = ?", (DELIVERED, PET_BED))]
+    talk(conn, OWNER, [("Return both", [*map(a_return, items), "ok"]), (said, ["Sorry, I cannot do that."])])
+    assert [r["item_id"] for r in conn.execute("SELECT item_id FROM returns")] == [items[n - 1] for n in returned]
+
+
+@pytest.mark.parametrize("said", ["Sounds good", "Perfect, go ahead 👍", "Sí, adelante"])
+def test_a_yes_needs_no_special_words(said: str) -> None:
+    conn = fresh_store()
+    talk(conn, PENDING_OWNER, [("Cancel it", [CANCEL, "ok"]), (said, ["Cancelled."])])
+    assert status(conn, PENDING) == "cancelled"
+
+
+@pytest.mark.parametrize("judge_says", [
+    TimeoutError("too slow"), "Yes, they agreed.", "{}", '{"agreed_to": "1"}', '{"agreed_to": [2]}', '{"agreed_to": [0]}',
+    '{"agreed_to": [true]}', '{"agreed_to": []}', '{"agreed_to": 1}', "[1]",
+], ids=str)
+def test_no_clear_judgement_changes_nothing(judge_says: Any) -> None:
+    conn = fresh_store()
+    first = run_agent("Cancel it", PENDING_OWNER, conn=conn, model=Scripted(moves=[CANCEL, "ok"]))["messages"]
+    model = Scripted(moves=[CANCEL, "It has been cancelled."], judge_says=judge_says, judged=[])  # the model tries anyway
+    reply = run_agent("Yes", PENDING_OWNER, conn=conn, model=model, history=first)["messages"][-1].text
+    assert status(conn, PENDING) == "pending" and HOW_TO_CONFIRM in reply
+    assert len(model.judged) == 1, "asked once, and the tools go by the same answer"
+
+
+def test_the_judge_is_asked_only_when_a_change_is_waiting() -> None:
+    conn = fresh_store()
+    model = Scripted(moves=["Hello.", CANCEL, "ok", "Cancelled.", "Bye."], judged=[])
+    history: list[BaseMessage] = []
+    asked: list[int] = []
+    for said in ("Hi", "Cancel it", "Sounds good", "Thanks"):
+        history = run_agent(said, PENDING_OWNER, conn=conn, model=model, history=history)["messages"]
+        asked.append(len(model.judged))
+    assert asked == [0, 0, 1, 1] and status(conn, PENDING) == "cancelled"
+    assert [m.text for m in history if m.type == "human"] == ["Hi", "Cancel it", "Sounds good", "Thanks"], "marking adds no message"
+    marks = [m.additional_kwargs.get(AGREED) for m in history if m.type == "human"]
+    assert marks[0] is marks[1] is marks[3] is None and len(marks[2]) == 1
+    question = model.judged[0]
+    assert "1. Cancel the whole order" in question and "Sounds good" in question and "Hello." not in question
+
+
+def test_the_judge_may_wrap_its_answer() -> None:
+    model = Scripted(moves=[], judge_says='```json\n{"why": "a plain yes", "agreed_to": [2]}\n```')
+    assert agreed_to(model, "Shall I?", "the second", ["a", "b"]) == ["b"]
 
 
 def test_a_reply_cannot_say_it_is_done_when_it_is_not() -> None:
@@ -369,23 +433,6 @@ def test_the_harness_says_yes_and_the_scoring_accepts_it(scenario_id: str, order
     assert [p for c in CHECKS for p in c(to_steps(run.messages), scenario["expect"]["tools"])] == []
 
 
-@pytest.mark.parametrize("text", [
-    "Yes", "yes.", "Yes, please go ahead.", "Yes, please cancel order #W4514908.", "Confirmed", "OK", "Go ahead!",
-    "That’s correct", "Yes, cancel it, I no longer need it.", "Yes, just do it", "Yes, I confirm the return of the Pet Bed.",
-])
-def test_yes(text: str) -> None:
-    assert said_yes(text)
-
-
-@pytest.mark.parametrize("text", [
-    "", "No", "Not yet", "Yes?", "Yes, but keep the lamp", "Yes, only the bed", "Yes, I want it exchanged for a large one",
-    "Yes, please cancel it because I found it cheaper elsewhere", "I don't know", "Yes, if I get a refund",
-    "Yes. I’m not saying it is no longer needed.", "Eyes", "Yesterday I ordered it", "Okay, wait",
-])
-def test_not_a_yes(text: str) -> None:
-    assert not said_yes(text)
-
-
 def hand_over(reason: str = "customer_asked_for_a_person", order_id: str = "", **more: Any) -> tuple[str, dict[str, Any]]:
     return "escalate_to_human", {"reason": reason, "summary": "s", "order_id": order_id, **more}
 
@@ -481,6 +528,8 @@ def test_a_return_is_not_offered_for_another_item() -> None:
     assert offered("Return the Pet Bed, I bought an Office Chair instead")
     assert offered("Return the bed")
     assert offered("Return the Office Chair", "Yes")  # they said yes to "do you mean the Pet Bed?"
+    assert offered("Return the Office Chair", "That's the one")
+    assert not offered("Return the Office Chair", "No, the Office Chair")
 
 
 def test_only_what_is_in_stock_is_handed_over() -> None:

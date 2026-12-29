@@ -28,7 +28,7 @@ def sent(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
     monkeypatch.setenv("ANTHROPIC_API_KEY", "not-a-key")
     monkeypatch.setenv("VERIFIER", "off")  # the scripted agent makes up the reason; test_verifier.py checks that
     requests: list[dict[str, Any]] = []
-    moves: list[Any] = [("get_order", {"order_id": PENDING}), CANCEL, "Shall I?", "It is cancelled."]
+    moves: list[Any] = [("get_order", {"order_id": PENDING}), CANCEL, "Shall I?", '{"why": "a yes", "agreed_to": [1]}', "It is cancelled."]
 
     def create(self: Any, request: dict[str, Any]) -> Any:
         requests.append(copy.deepcopy(request))
@@ -62,7 +62,10 @@ def test_a_cancellation_over_two_messages(name: str, sent: list[dict[str, Any]],
     second = run_agent("yes", PENDING_OWNER, conn=conn, history=history)
     assert status(conn, PENDING) == "cancelled" and second["messages"][-1].text == "It is cancelled."
 
-    assert len(sent) == 6  # a plan and three calls, then a plan and one
+    assert len(sent) == 7  # a plan and three calls, then the judge of the yes, a plan and one call
+    judge = sent.pop(4)
+    assert "did the customer agree" in str(judge["system"]) and "tools" not in judge and judge["model"] == name
+    assert "Cancel " + PENDING not in str(judge["messages"]), "it sees the question and the answer, not the conversation"
     for r in sent:
         assert r["model"] == name and r["output_config"] == {"effort": "medium"} and r["thinking"]["type"] == "adaptive"
         assert not {"temperature", "top_p", "top_k"} & r.keys()

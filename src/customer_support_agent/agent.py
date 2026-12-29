@@ -4,8 +4,9 @@ The workflow has three steps:
 
     START -> carry_out -> planner -> support_agent -> END
 
-- `carry_out` makes no model call. If the customer just said yes to a change, code
-  makes that change, and the next two steps see the result.
+- `carry_out` looks whether a change is waiting for the customer's yes. If so, one small
+  model call judges whether their message agrees to it. Code then makes that change, and
+  the next two steps see the result.
 - `planner` makes one model call, with no tools, and writes a short numbered
   plan for handling the customer's message.
 - `support_agent` is LangChain's `create_agent`: the model, the tools and the
@@ -115,13 +116,17 @@ def make_tools(
 
     def named_instead(messages: list[BaseMessage], order_id: str, item_id: str) -> str | None:
         """The product the customer named, if this order does not have it and they never named this item."""
+        last = max(i for i, m in enumerate(messages) if isinstance(m, HumanMessage))
         said = [m.text.lower() for m in messages if isinstance(m, HumanMessage)]
         items = store.get_order(conn, customer_id, order_id).get("items", [])
         chosen = next((i["name"] for i in items if i["item_id"] == item_id), None)
-        # A yes may answer "do you mean the Tea Kettle?", so it names the item too.
-        if chosen is None or confirm.said_yes(said[-1]) or any(chosen.lower().rstrip("s") in s for s in said):
+        if chosen is None or any(chosen.lower().rstrip("s") in s for s in said):
             return None
         products = {r["name"] for r in conn.execute("SELECT name FROM products")} - {i["name"] for i in items}
+        # After "do you mean the Tea Kettle?", only what they say to that counts. This only lets the agent ask:
+        # nothing is returned without their yes.
+        if last and chosen.lower() in messages[last - 1].text.lower():
+            said = said[-1:]
         return next((p for p in sorted(products) if any(re.search(rf"\b{re.escape(p.lower())}\b", s) for s in said)), None)
 
     @tool
@@ -382,16 +387,23 @@ def build_workflow(model: BaseChatModel, tools: list[BaseTool]):
     # Claude is given the tools whenever the conversation holds tool calls, but the planner may not use them.
     planning = model.bind_tools(tools, tool_choice={"type": "none"}) if _is_claude(model) else model
 
+    def judge(shown: str, reply: str, proposals: list[str]) -> list[str]:
+        return confirm.agreed_to(model, shown, reply, proposals)
+
     def carry_out(state: SupportState) -> dict[str, Any]:
         if recording():  # here and not in run_agent, because the simulator runs the workflow itself
             set_version(*version.describe(
                 "langchain", model, tools, {p.name: p.read_text() for p in (PROMPT, PLANNER_PROMPT)},
                 build_agent(model, tools).config["recursion_limit"]))
-        messages, node = list(state["messages"]), ToolNode(tools)
+        before, node = list[BaseMessage](state["messages"]), ToolNode(tools)
+        messages = confirm.mark_agreed(before, judge)
+        if messages is before:  # nothing was waiting for a yes
+            return {"messages": []}
+        start = len(messages) - 1  # the marked message replaces the one with the same id
         for name, args in confirm.agreed_calls(messages):
             messages.append(AIMessage("", tool_calls=[{"name": name, "args": args, "id": f"agreed-{len(messages)}"}]))
             messages += node.invoke({"messages": messages})["messages"]
-        return {"messages": messages[len(state["messages"]):]}
+        return {"messages": messages[start:]}
 
     def planner(state: SupportState) -> dict[str, str]:
         return {"plan": planning.invoke([planner_prompt, *state["messages"]]).text}
@@ -407,7 +419,7 @@ def build_workflow(model: BaseChatModel, tools: list[BaseTool]):
         # every customer message. So it stays within one turn, and only the text and the tool calls are kept.
         messages = [m.model_copy(update={"content": m.text}) if isinstance(m, AIMessage) else m for m in messages]
         # Code adds the question, so the customer always sees exactly what they are agreeing to.
-        return {"messages": confirm.ask(confirm.take_back(messages), new_from=len(state["messages"]))}
+        return {"messages": confirm.ask(confirm.take_back(messages, judge), new_from=len(state["messages"]))}
 
     workflow = StateGraph(SupportState)
     workflow.add_node("carry_out", carry_out)  # pyright: ignore[reportUnknownMemberType]

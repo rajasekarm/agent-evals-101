@@ -124,11 +124,12 @@ Enforced in tool code, so they hold whatever the model says:
    difference, and a gift card must cover it. The difference is recorded, not
    charged: this store has no payment system.
 10. No order is changed until the customer has been shown exactly
-   what will change and has answered with a plain yes (`confirm.py`). An unclear
-   yes, such as "yes, but only the lamp", counts as a no and is asked again.
-   After a plain yes, code makes the change itself instead of waiting for the
-   model to repeat the call. If several changes were shown, that needs a yes to
-   all of them. One yes is good for one change. If a reply says a change was
+   what will change and has agreed to it (`confirm.py`). A small model call judges that by meaning:
+   "sounds good" is a yes, and "yes, but only the lamp" is not one to cancelling a
+   whole order. If it is unclear, or the call fails, nothing changes and the
+   customer is asked again. After a yes, code makes the change itself instead of
+   waiting for the model to repeat the call. If several changes were shown, only
+   those the customer agreed to are made. One yes is good for one change. If a reply says a change was
    made in a turn where none was, code removes that sentence and asks again.
 11. Before the customer is asked for that yes, the change is compared with what
    they said (`verifier.py`): the reason for a cancellation is theirs, it is clear

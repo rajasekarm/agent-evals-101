@@ -17,6 +17,7 @@ import re
 import sqlite3
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from itertools import takewhile
 from pathlib import Path
 from typing import Any
 
@@ -31,6 +32,7 @@ from langgraph.graph import START, MessagesState, StateGraph
 from langgraph.prebuilt import ToolNode
 
 HOLD = 0.03  # dollars held back per running conversation, well above what Claude's checks in one should cost
+_AGREED = re.compile(rf'"{confirm.AGREED}": ("(?:[^"\\]|\\.)*")')
 _LINE = re.compile(r"^(CUSTOMER: |AGENT: |  -> |  <- )", re.M)
 
 
@@ -64,9 +66,13 @@ def replay(record: dict[str, Any], full_store: sqlite3.Connection, claude: bool 
     tools = graph.compile()
     messages: list[BaseMessage] = []
     found: dict[tuple[str, str], tuple[str, bool, str]] = {}
-    for who, what in turns(record["transcript"]):
+    said = turns(record["transcript"])
+    for i, (who, what) in enumerate(said):
         if who == "CUSTOMER":
-            messages.append(HumanMessage(what))
+            # What this message agreed to was judged when the conversation was held: the results after it say so.
+            after = takewhile(lambda t: t[0] != "CUSTOMER", said[i + 1:])
+            agreed = [m.group(1) for w, text in after if w == "<-" and (m := _AGREED.search(text))]
+            messages.append(HumanMessage(what, additional_kwargs={confirm.AGREED: [json.loads(a) for a in agreed]}))
         elif who == "AGENT":
             messages.append(AIMessage(what))
         elif who == "->":

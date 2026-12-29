@@ -425,6 +425,17 @@ Two problems were then fixed, tested for free only:
 
 The prompts' part can only be proven with the real model, and that has not been run.
 
+### 25. A yes is judged by meaning
+
+The customer's yes was a list of phrases, so "sounds good" and "perfect, go ahead" were not understood and the agent had
+to ask again. Now a small model call gets the question and the reply, and says which of the changes shown the customer
+agreed to. It is made only when a change is waiting for a yes. Code still guards the rest: the change must have been
+shown just before, one yes is good for one change, a number that was not in the question is not a yes, and a failed or
+unclear judgement changes nothing. With two changes shown, "go ahead, but only the bed" now makes that one.
+
+Free tests cover what the code does with a judgement. How well the real model judges is for the 33 labelled replies in
+`evals/tests/test_yes.py`, and that has not been run.
+
 ## What we learned
 
 1. **Read the failures before fixing.** One misleading example in the instructions

@@ -100,6 +100,7 @@ evals/
 - `test_retrieval.py`: the retrieval evals (recall, precision at 1, reciprocal rank), in plain code.
 - `test_judges.py`: checks every judge we rely on against examples labelled by hand.
 - `test_confirm.py`: checks that no order is changed without the customer's yes, with a scripted model, free.
+- `test_yes.py`: checks that the model tells a yes from a no in 33 replies labelled by hand. About 1 US cent.
 - `test_verifier.py`: checks what the verifier questions and what it lets through, free.
 - `test_run.py`: checks `run.py` with a scripted model, free.
 - `test_claude.py`, `test_tracing.py`: the agent on Claude models, and recording in MLflow, free.
@@ -395,7 +396,7 @@ scripts/ask.py             send one message to the agent from the terminal
 scripts/build_knowledge.py embed the policy and products into the knowledge base
 src/customer_support_agent/db.py      SQLite connection, schema, and loading the store
 src/customer_support_agent/store.py   tool logic as plain functions (no LLM), with the rules
-src/customer_support_agent/confirm.py the customer's yes, checked in code before any change to an order
+src/customer_support_agent/confirm.py the customer's yes: judged by meaning, and required by code before any change to an order
 src/customer_support_agent/verifier.py  is this change what the customer asked for? Checked in code before they are asked
 src/customer_support_agent/claude_check.py  the same question to Claude, for what code cannot tell (VERIFIER=claude)
 src/customer_support_agent/agent.py   the LangChain agent and the LangGraph workflow that runs it
